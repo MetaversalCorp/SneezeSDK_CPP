@@ -1,1 +1,1 @@
-# SneezeSDK_C-
+# SneezeSDK_CPP
