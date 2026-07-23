@@ -12,10 +12,10 @@ a guest module, its manifest, and the model it draws.
 
 ```
 examples/cppstool/
-+-- cwasm.json          the spatial fabric (the scene, as data)
-+-- src/module.cpp      the guest module source
-+-- wasm/module.wasm    the compiled module (build output)
-+-- assets/Stool.glb    the 3D model
++-- cppwasm.json              the spatial fabric (the scene, as data)
++-- src/module.cpp          the guest module source
++-- wasm/module_cpp.wasm    the compiled module (build output)
++-- assets/Stool.glb        the 3D model
 ```
 
 ### What the module does
@@ -57,23 +57,23 @@ You never write the raw ABI exports (`Alloc`, `Free`, `Open`, ...) -
 
 ### The fabric
 
-`cwasm.json` is the scene as data. It names the container, lists the one module
+`cppwasm.json` is the scene as data. It names the container, lists the one module
 to run, and carries an (empty here) `Data` block:
 
 ```json
 {
-   "Container": "example-cwasm",
+   "Container": "example-cppwasm",
    "Services": [],
    "Modules": [
-      { "sUrl": "wasm/module.wasm" }
+      { "sUrl": "wasm/module_cpp.wasm" }
    ],
    "Data": {}
 }
 ```
 
-The engine loads `wasm/module.wasm`, which runs the code above to build the
+The engine loads `wasm/module_cpp.wasm`, which runs the code above to build the
 scene. The model address in the module (`assets/Stool.glb`) is relative to the
-fabric, so `Stool.glb` sits under `assets/` beside `cwasm.json`.
+fabric, so `Stool.glb` sits under `assets/` beside `cppwasm.json`.
 
 ## Compiling it
 
@@ -96,7 +96,7 @@ em++ -std=c++17 -Os -Wno-address-of-packed-member ^
      -sERROR_ON_UNDEFINED_SYMBOLS=0 -sMALLOC=emmalloc ^
      ..\..\src\sneeze_ffi.cpp ..\..\src\sneeze_json.cpp ..\..\src\sneeze_snapshot.cpp ^
      ..\..\src\sneeze_mapobject.cpp ..\..\src\sneeze_objects.cpp ..\..\src\sneeze_instance.cpp ^
-     src\module.cpp -o wasm\module.wasm
+     src\module.cpp -o wasm\module_cpp.wasm
 ```
 
 macOS / Linux (`bash`):
@@ -108,7 +108,7 @@ em++ -std=c++17 -Os -Wno-address-of-packed-member \
      -sERROR_ON_UNDEFINED_SYMBOLS=0 -sMALLOC=emmalloc \
      ../../src/sneeze_ffi.cpp ../../src/sneeze_json.cpp ../../src/sneeze_snapshot.cpp \
      ../../src/sneeze_mapobject.cpp ../../src/sneeze_objects.cpp ../../src/sneeze_instance.cpp \
-     src/module.cpp -o wasm/module.wasm
+     src/module.cpp -o wasm/module_cpp.wasm
 ```
 
 Or from the repo root with Make:
@@ -117,7 +117,7 @@ Or from the repo root with Make:
 make SNEEZE_ABI_INCLUDE=../SneezeSDK/include
 ```
 
-Both write a `module.wasm`. Key flags:
+Both write a `module_cpp.wasm`. Key flags:
 
 - `-I..\..\include` finds `sneeze.h`; `-I..\..\src` finds the SDK's internal
   headers; `-I..\..\..\SneezeSDK\include` finds the ABI header `sneeze_abi.h`.
@@ -130,11 +130,11 @@ Both write a `module.wasm`. Key flags:
 
 The result imports only `Sneeze.Call` and exports `Alloc`, `Free`, `Notify`,
 `Init`, `Open`, `Close`, and `Shutdown`. Inspect it with a WASM disassembler
-(for example `wasm-dis wasm/module.wasm`) to confirm.
+(for example `wasm-dis wasm/module_cpp.wasm`) to confirm.
 
 ## Running it
 
 The finished metaverse browser loads a fabric from the network, not from local
-disk. Upload `cwasm.json`, `wasm/module.wasm`, and `assets/Stool.glb` to a web
+disk. Upload `cppwasm.json`, `wasm/module_cpp.wasm`, and `assets/Stool.glb` to a web
 server (keeping the same relative layout), then open the fabric's URL in the
 Artemis browser.
