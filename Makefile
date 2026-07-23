@@ -31,7 +31,7 @@ SRC := src/sneeze_ffi.cpp        \
 
 EXAMPLE := examples/cppstool/src/module.cpp
 BUILD   := build
-TARGET  := $(BUILD)/module.wasm
+TARGET  := $(BUILD)/module_cpp.wasm
 
 all: $(TARGET)
 
