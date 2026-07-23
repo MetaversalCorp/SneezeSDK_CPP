@@ -1,0 +1,12 @@
+{
+   "Container": "example-cppwasm",
+   "Services": [],
+   "Modules": [
+      {
+         "sUrl": "wasm/module.wasm"
+      }
+   ],
+   "Data": {
+
+   }
+}
