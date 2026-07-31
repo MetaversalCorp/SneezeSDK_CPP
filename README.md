@@ -95,7 +95,7 @@ em++ -std=c++17 -Os -Wno-address-of-packed-member ^
      -sSTANDALONE_WASM -sWASM_BIGINT --no-entry ^
      -sERROR_ON_UNDEFINED_SYMBOLS=0 -sMALLOC=emmalloc ^
      ..\..\src\sneeze_ffi.cpp ..\..\src\sneeze_json.cpp ..\..\src\sneeze_snapshot.cpp ^
-     ..\..\src\sneeze_mapobject.cpp ..\..\src\sneeze_objects.cpp ..\..\src\sneeze_instance.cpp ^
+     ..\..\src\sneeze_mapobject.cpp ..\..\src\sneeze_objects.cpp ..\..\src\sneeze_moment.cpp ..\..\src\sneeze_instance.cpp ^
      src\module.cpp -o wasm\module_cpp.wasm
 ```
 
@@ -107,7 +107,7 @@ em++ -std=c++17 -Os -Wno-address-of-packed-member \
      -sSTANDALONE_WASM -sWASM_BIGINT --no-entry \
      -sERROR_ON_UNDEFINED_SYMBOLS=0 -sMALLOC=emmalloc \
      ../../src/sneeze_ffi.cpp ../../src/sneeze_json.cpp ../../src/sneeze_snapshot.cpp \
-     ../../src/sneeze_mapobject.cpp ../../src/sneeze_objects.cpp ../../src/sneeze_instance.cpp \
+     ../../src/sneeze_mapobject.cpp ../../src/sneeze_objects.cpp ../../src/sneeze_moment.cpp ../../src/sneeze_instance.cpp \
      src/module.cpp -o wasm/module_cpp.wasm
 ```
 

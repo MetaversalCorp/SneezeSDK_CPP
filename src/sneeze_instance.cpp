@@ -20,6 +20,7 @@
 #include "sneeze.h"
 
 #include <cstdlib>
+#include <cstdint>
 
 namespace SNEEZE
 {
@@ -66,6 +67,13 @@ namespace SNEEZE
    {
    }
 
+   void INSTANCE::Timer (FABRIC pFabric, uint64_t twTimerIx, uint64_t qwParam)
+   {
+      (void) pFabric;
+      (void) twTimerIx;
+      (void) qwParam;
+   }
+
    void Instance_Set (INSTANCE* pInstance)
    {
       g_pInstance = pInstance;
@@ -106,12 +114,50 @@ namespace SNEEZE
       }
    }
 
+   // Assemble a little-endian scalar from the packet bytes with shifts (the wire
+   // is always little-endian, so this is portable and needs no <cstring>).
+   static uint16_t Read_Le16 (const uint8_t* pByte)
+   {
+      return (uint16_t) ((uint32_t) pByte[0]  |  ((uint32_t) pByte[1] << 8));
+   }
+
+   static uint64_t Read_Le64 (const uint8_t* pByte)
+   {
+      uint64_t qwValue = 0;
+
+      for (int32_t nIz = 0; nIz < 8; ++nIz)
+      {
+         qwValue |= (uint64_t) pByte[nIz] << (8 * nIz);
+      }
+
+      return qwValue;
+   }
+
+   // Decode a host -> guest Notify packet and dispatch to the matching INSTANCE
+   // hook, so a module only ever sees a typed event. Unknown events are inert
+   // (forward-compatible: a new host event an old module has no hook for is
+   // silently dropped). Today the one event is TIMER_FIRED.
    int64_t Notify (int32_t nOffset, int32_t nSize)
    {
-      (void) nOffset;
-      (void) nSize;
-
       Runtime_Init ();
+
+      // Header is 8 bytes (wType u16, wMethod u16, dwSize u32); payload follows.
+      if (nOffset != 0  &&  nSize >= 8  &&  Instance_Get () != nullptr)
+      {
+         const uint8_t* aByte   = reinterpret_cast<const uint8_t*> ((uintptr_t) (uint32_t) nOffset);
+         uint16_t       wType   = Read_Le16 (aByte + 0);
+         uint16_t       wMethod = Read_Le16 (aByte + 2);
+
+         if (wType == kSNEEZE_ABI_TYPE_TIMER  &&  wMethod == kSNEEZE_ABI_METHOD_TIMER_FIRED  &&  nSize >= 8 + 24)
+         {
+            const uint8_t* aPayload   = aByte + 8;
+            uint64_t       twFabricIx = Read_Le64 (aPayload +  0);
+            uint64_t       twTimerIx  = Read_Le64 (aPayload +  8);
+            uint64_t       qwParam    = Read_Le64 (aPayload + 16);
+
+            Instance_Get ()->Timer (FABRIC (twFabricIx), twTimerIx, qwParam);
+         }
+      }
 
       return 0;
    }

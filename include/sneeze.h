@@ -66,6 +66,10 @@ namespace SNEEZE
    class DATA;
    class SCENE;
    class NODE;
+   class CHRONO;
+   class PERFORMANCE;
+   class TIMER;
+   class MOMENT;
    class LOCATION;
    class RESOURCE;
    class CONTAINER;
@@ -91,6 +95,10 @@ namespace SNEEZE
       virtual void Open (FABRIC pFabric);
       virtual void Close (FABRIC pFabric);
       virtual void Shutdown ();
+
+      // A timer armed via FABRIC::Timer fired. twTimerIx is the id Set/Interval
+      // returned; qwParam is the cookie passed when arming. Default: ignore.
+      virtual void Timer (FABRIC pFabric, uint64_t twTimerIx, uint64_t qwParam);
    };
 
    // ---------------------------------------------------------------------------
@@ -164,6 +172,106 @@ namespace SNEEZE
       friend class SCENE;
 
       uint64_t m_qwComposed;
+   };
+
+   // ---------------------------------------------------------------------------
+   // MOMENT - the 44-byte guest-resident wall-clock value produced by CHRONO.
+   // Held by value and read locally: a constructor fills both scalar forms (tm,
+   // dt) plus the full UTC and local calendar breakdowns in one host call, so
+   // every getter reads a cached field with no crossing. Setters re-cross (the
+   // host owns all civil normalization) and rewrite the struct in place, matching
+   // JavaScript Date's mutable semantics. A default MOMENT (IsValid () == false)
+   // is the zeroed invalid sentinel. Sub-second is stored once as dwFraction in
+   // 100 ns units; Tick (1/64 s) and Milli (ms) are derived views.
+   // ---------------------------------------------------------------------------
+
+   class MOMENT
+   {
+   public:
+      static constexpr size_t SIZE = SNEEZE_ABI_MOMENT_SIZE;
+
+      MOMENT ();                                             // zeroed invalid sentinel
+
+      static MOMENT From_Time  (int64_t tm);                 // tm: 1/64 s since 1601, UTC
+      static MOMENT From_Date  (int64_t dt);                 // dt: Unix ms, UTC
+      static MOMENT From_Parts (int32_t nYear, int32_t nMonth, int32_t nDay, int32_t nHour, int32_t nMinute, int32_t nSecond, eSNEEZE_ABI_CHRONO_ZONE eZone);
+      static MOMENT Parse      (const char* sText, eSNEEZE_ABI_CHRONO_ZONE eZone);
+
+      bool    IsValid     () const;                          // false for the zeroed sentinel
+      int64_t Time        () const;                          // tm scalar (1/64 s since 1601)
+      int64_t Date        () const;                          // dt scalar (Unix ms)
+      int32_t Zone_Offset () const;                          // local offset from UTC, minutes
+
+      // Local calendar accessors (JS Date getFullYear/getMonth/... family).
+      int32_t Year    () const;
+      int32_t Month   () const;                              // 1-12
+      int32_t Day     () const;
+      int32_t Weekday () const;                              // 0-6 (0 = Sunday)
+      int32_t Hour    () const;
+      int32_t Minute  () const;
+      int32_t Second  () const;
+      int32_t Milli   () const;                              // sub-second, ms
+      int32_t Tick    () const;                              // sub-second, 1/64 s
+
+      // UTC calendar accessors (JS Date getUTCFullYear/... family).
+      int32_t Year_Utc    () const;
+      int32_t Month_Utc   () const;
+      int32_t Day_Utc     () const;
+      int32_t Weekday_Utc () const;
+      int32_t Hour_Utc    () const;
+      int32_t Minute_Utc  () const;
+      int32_t Second_Utc  () const;
+      int32_t Milli_Utc   () const;
+      int32_t Tick_Utc    () const;
+
+      // Local mutators (JS Date set* family). Each substitutes one component into
+      // the cached local breakdown and re-sends the whole set; the host
+      // renormalizes and rewrites both breakdowns + scalars in place.
+      void Year_Set   (int32_t nYear);
+      void Month_Set  (int32_t nMonth);
+      void Day_Set    (int32_t nDay);
+      void Hour_Set   (int32_t nHour);
+      void Minute_Set (int32_t nMinute);
+      void Second_Set (int32_t nSecond);
+      void Milli_Set  (int32_t nMilli);
+      void Tick_Set   (int32_t nTick);
+
+      // UTC mutators (JS Date setUTC* family).
+      void Year_Utc_Set   (int32_t nYear);
+      void Month_Utc_Set  (int32_t nMonth);
+      void Day_Utc_Set    (int32_t nDay);
+      void Hour_Utc_Set   (int32_t nHour);
+      void Minute_Utc_Set (int32_t nMinute);
+      void Second_Utc_Set (int32_t nSecond);
+      void Milli_Utc_Set  (int32_t nMilli);
+      void Tick_Utc_Set   (int32_t nTick);
+
+      void Date_Set (int64_t dt);                            // whole instant from dt (JS setTime)
+
+      // Formatters. String_Iso / Json render guest-side from the cached UTC
+      // breakdown (no host crossing); Format / String / String_Utc cross to the
+      // host formatter.
+      std::string String_Iso () const;                      // YYYY-MM-DDTHH:MM:SS.mmmZ (JS toISOString)
+      std::string Json       () const;                      // same as String_Iso (JS toJSON)
+      std::string Format     (eSNEEZE_ABI_CHRONO_ZONE eZone, const char* sSpec) const;
+      std::string String     () const;                      // local default (JS toString)
+      std::string String_Utc () const;                      // UTC default (JS toUTCString)
+
+      const uint8_t* Pointer () const;
+
+   private:
+      friend class CHRONO;
+      friend class PERFORMANCE;
+
+      static MOMENT From_Now    (uint64_t twFabricIx);
+      static MOMENT From_Origin (uint64_t twFabricIx);
+
+      void    Scalar      (int32_t eSource, int64_t qwValue);
+      void    Set_Civil   (int32_t eZone, int32_t nYear, int32_t nMonth, int32_t nDay, int32_t nHour, int32_t nMinute, int32_t nSecond, int32_t nFraction);
+      int64_t Format_Into (eSNEEZE_ABI_CHRONO_ZONE eZone, const char* sSpec, uint8_t* aByte, int32_t nSize) const;
+
+      // Wire layout from sneeze_abi.h (struct tag, not this C++ MOMENT class).
+      tagSNEEZE_ABI_MOMENT m_Moment;
    };
 
    // ---------------------------------------------------------------------------
@@ -244,6 +352,68 @@ namespace SNEEZE
       friend class FABRIC;
 
       explicit SCENE (uint64_t twFabricIx);
+
+      uint64_t m_twFabricIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // CHRONO - the wall clock and the calendar (civil) logic behind a MOMENT.
+   // Bare scalars (Time/Date) skip the struct; Now fills a fresh MOMENT.
+   // ---------------------------------------------------------------------------
+
+   class CHRONO
+   {
+   public:
+      int64_t Time () const;                                 // tm scalar (1/64 s since 1601, UTC)
+      int64_t Date () const;                                 // dt scalar (Unix ms, UTC)
+      MOMENT  Now  () const;                                 // "now" as a filled MOMENT
+
+   private:
+      friend class FABRIC;
+
+      explicit CHRONO (uint64_t twFabricIx);
+
+      uint64_t m_twFabricIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // PERFORMANCE - the monotonic high-resolution clock (JS performance). Now is
+   // a 100 ns count since a per-fabric origin; Origin is the wall MOMENT at t0.
+   // ---------------------------------------------------------------------------
+
+   class PERFORMANCE
+   {
+   public:
+      int64_t Now    () const;                               // 100 ns since origin, monotonic
+      MOMENT  Origin () const;                               // wall MOMENT at t0 (JS timeOrigin)
+
+   private:
+      friend class FABRIC;
+
+      explicit PERFORMANCE (uint64_t twFabricIx);
+
+      uint64_t m_twFabricIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // TIMER - one-shot (Set) and repeating (Interval) callbacks. Both return a
+   // twTimerIx (0 = failure) and echo qwParam on the fire delivered to
+   // INSTANCE::Timer. nValue is interpreted per eUnit (ticks 1/64 s, ms, Hertz).
+   // ---------------------------------------------------------------------------
+
+   class TIMER
+   {
+   public:
+      uint64_t Set      (int32_t nValue, eSNEEZE_ABI_TIMER_UNIT eUnit, uint64_t qwParam) const;
+      uint64_t Interval (int32_t nValue, eSNEEZE_ABI_TIMER_UNIT eUnit, uint64_t qwParam) const;
+      bool     Clear    (uint64_t twTimerIx) const;
+
+   private:
+      friend class FABRIC;
+
+      explicit TIMER (uint64_t twFabricIx);
+
+      uint64_t Arm (int32_t nValue, eSNEEZE_ABI_TIMER_UNIT eUnit, uint64_t qwParam, bool bRepeat) const;
 
       uint64_t m_twFabricIx;
    };
@@ -416,10 +586,13 @@ namespace SNEEZE
 
       uint64_t Index () const;
 
-      CONSOLE Console () const;
-      STORAGE Storage () const;
-      SCENE   Scene   () const;
-      DATA    Data    () const;
+      CONSOLE     Console     () const;
+      STORAGE     Storage     () const;
+      SCENE       Scene       () const;
+      DATA        Data        () const;
+      CHRONO      Chrono      () const;
+      PERFORMANCE Performance () const;
+      TIMER       Timer       () const;
 
       LOCATION                 Location  () const;
       const RESOURCE&          Resource  () const;

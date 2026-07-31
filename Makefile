@@ -27,6 +27,7 @@ SRC := src/sneeze_ffi.cpp        \
        src/sneeze_snapshot.cpp   \
        src/sneeze_mapobject.cpp  \
        src/sneeze_objects.cpp    \
+       src/sneeze_moment.cpp     \
        src/sneeze_instance.cpp
 
 EXAMPLE := examples/cppstool/src/module.cpp

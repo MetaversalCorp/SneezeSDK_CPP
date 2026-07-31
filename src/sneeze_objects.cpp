@@ -36,10 +36,13 @@ namespace SNEEZE
 
    uint64_t FABRIC::Index () const { return m_twFabricIx; }
 
-   CONSOLE FABRIC::Console () const { return CONSOLE (m_twFabricIx); }
-   STORAGE FABRIC::Storage () const { return STORAGE (m_twFabricIx); }
-   SCENE   FABRIC::Scene   () const { return SCENE   (m_twFabricIx); }
-   DATA    FABRIC::Data    () const { return DATA    (m_twFabricIx); }
+   CONSOLE     FABRIC::Console     () const { return CONSOLE     (m_twFabricIx); }
+   STORAGE     FABRIC::Storage     () const { return STORAGE     (m_twFabricIx); }
+   SCENE       FABRIC::Scene       () const { return SCENE       (m_twFabricIx); }
+   DATA        FABRIC::Data        () const { return DATA        (m_twFabricIx); }
+   CHRONO      FABRIC::Chrono      () const { return CHRONO      (m_twFabricIx); }
+   PERFORMANCE FABRIC::Performance () const { return PERFORMANCE (m_twFabricIx); }
+   TIMER       FABRIC::Timer       () const { return TIMER       (m_twFabricIx); }
 
    LOCATION FABRIC::Location () const
    {
@@ -414,5 +417,100 @@ namespace SNEEZE
       Packet.Write_Text  (sRml);
 
       Packet.Send ();
+   }
+
+   // ---------------------------------------------------------------------------
+   // CHRONO - the wall clock. Bare scalars (Time/Date) skip the struct; Now fills
+   // a fresh MOMENT. The civil breakdown / formatting / parsing of a MOMENT lives
+   // in sneeze_moment.cpp (fabric-agnostic); only the wall-clock reads here carry
+   // the fabric.
+   // ---------------------------------------------------------------------------
+
+   CHRONO::CHRONO (uint64_t twFabricIx) :
+      m_twFabricIx (twFabricIx)
+   {
+   }
+
+   int64_t CHRONO::Time () const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_CHRONO, kSNEEZE_ABI_METHOD_CHRONO_TIME);
+
+      Packet.Write_Qword (m_twFabricIx);
+
+      return Packet.Send ();
+   }
+
+   int64_t CHRONO::Date () const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_CHRONO, kSNEEZE_ABI_METHOD_CHRONO_DATE);
+
+      Packet.Write_Qword (m_twFabricIx);
+
+      return Packet.Send ();
+   }
+
+   MOMENT CHRONO::Now () const { return MOMENT::From_Now (m_twFabricIx); }
+
+   // ---------------------------------------------------------------------------
+   // PERFORMANCE - the monotonic high-resolution clock, with a per-fabric origin.
+   // ---------------------------------------------------------------------------
+
+   PERFORMANCE::PERFORMANCE (uint64_t twFabricIx) :
+      m_twFabricIx (twFabricIx)
+   {
+   }
+
+   int64_t PERFORMANCE::Now () const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_PERFORMANCE, kSNEEZE_ABI_METHOD_PERFORMANCE_NOW);
+
+      Packet.Write_Qword (m_twFabricIx);
+
+      return Packet.Send ();
+   }
+
+   MOMENT PERFORMANCE::Origin () const { return MOMENT::From_Origin (m_twFabricIx); }
+
+   // ---------------------------------------------------------------------------
+   // TIMER - one-shot (Set) and repeating (Interval) callbacks. Both arm via
+   // TIMER_SET with a bRepeat flag and return a twTimerIx (0 = failure).
+   // ---------------------------------------------------------------------------
+
+   TIMER::TIMER (uint64_t twFabricIx) :
+      m_twFabricIx (twFabricIx)
+   {
+   }
+
+   uint64_t TIMER::Arm (int32_t nValue, eSNEEZE_ABI_TIMER_UNIT eUnit, uint64_t qwParam, bool bRepeat) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_TIMER, kSNEEZE_ABI_METHOD_TIMER_SET);
+
+      Packet.Write_Qword  (m_twFabricIx);
+      Packet.Write_Number ((int32_t) eUnit);
+      Packet.Write_Number (nValue);
+      Packet.Write_Qword  (qwParam);
+      Packet.Write_Number (bRepeat ? 1 : 0);
+
+      return (uint64_t) Packet.Send ();
+   }
+
+   uint64_t TIMER::Set (int32_t nValue, eSNEEZE_ABI_TIMER_UNIT eUnit, uint64_t qwParam) const
+   {
+      return Arm (nValue, eUnit, qwParam, false);
+   }
+   
+   uint64_t TIMER::Interval (int32_t nValue, eSNEEZE_ABI_TIMER_UNIT eUnit, uint64_t qwParam) const
+   {
+      return Arm (nValue, eUnit, qwParam, true);
+   }
+
+   bool TIMER::Clear (uint64_t twTimerIx) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_TIMER, kSNEEZE_ABI_METHOD_TIMER_CLEAR);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Qword (twTimerIx);
+
+      return Packet.Send () != 0;
    }
 }
