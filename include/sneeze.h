@@ -161,6 +161,7 @@ namespace SNEEZE
       bool     IsValid  () const;
 
       void Position   (double dX, double dY, double dZ) const;
+      void Rotation   (double dX, double dY, double dZ, double dW) const;
       void Scale      (double dScale) const;
       void Scale_Axes (double dX, double dY, double dZ) const;
       void Bound      (double dX, double dY, double dZ) const;

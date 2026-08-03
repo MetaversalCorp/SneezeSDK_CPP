@@ -355,6 +355,19 @@ namespace SNEEZE
       Packet.Send ();
    }
 
+   void NODE::Rotation (double dX, double dY, double dZ, double dW) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_ROTATION);
+
+      Packet.Write_Qword  (m_qwComposed);
+      Packet.Write_Double (dX);
+      Packet.Write_Double (dY);
+      Packet.Write_Double (dZ);
+      Packet.Write_Double (dW);
+
+      Packet.Send ();
+   }
+
    void NODE::Scale (double dScale) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_SCALE);
