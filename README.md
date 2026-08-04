@@ -83,15 +83,18 @@ module. The ABI header (`sneeze_abi.h`) comes from the sibling `SneezeSDK` repo;
 the command below assumes the two repos sit side by side (`C:\Dev\RP1\SneezeSDK`
 and `C:\Dev\RP1\SneezeSDK_CPP`).
 
-From an emsdk-activated shell, run the command from `examples/cppstool` (create
-`wasm` first if needed: `mkdir wasm`). On macOS/Linux you can split the same
-flags across lines with `\`; on Windows `cmd` the command below is one line.
+From an emsdk-activated shell, from the repo root (`SneezeSDK_CPP`):
 
 Windows (`cmd`):
 
 ```bat
+cd examples\cppstool
+if not exist wasm mkdir wasm
 em++ -std=c++17 -Os -Wno-address-of-packed-member -I..\..\include -I..\..\src -I..\..\..\SneezeSDK\include -sSTANDALONE_WASM -sWASM_BIGINT --no-entry -sERROR_ON_UNDEFINED_SYMBOLS=0 -sMALLOC=emmalloc ..\..\src\sneeze_ffi.cpp ..\..\src\sneeze_json.cpp ..\..\src\sneeze_snapshot.cpp ..\..\src\sneeze_mapobject.cpp ..\..\src\sneeze_objects.cpp ..\..\src\sneeze_moment.cpp ..\..\src\sneeze_instance.cpp src\module.cpp -o wasm\module_cpp.wasm
 ```
+
+On macOS/Linux you can `cd examples/cppstool`, `mkdir -p wasm`, then run the same
+flags with forward slashes (split across lines with `\` if you like):
 
 macOS / Linux (`bash`):
 
