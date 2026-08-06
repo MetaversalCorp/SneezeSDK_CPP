@@ -156,19 +156,6 @@ namespace SNEEZE
    const char* AGENT::Platform        () const { return m_sPlatform.c_str (); }
    const char* AGENT::Language        () const { return m_sLanguage.c_str (); }
 
-   SERVICE::SERVICE ()
-   {
-   }
-
-   const char* SERVICE::Name     () const { return m_sName.c_str (); }
-   const char* SERVICE::Type     () const { return m_sType.c_str (); }
-   const char* SERVICE::Endpoint () const { return m_sEndpoint.c_str (); }
-
-   const std::vector<std::string>& SERVICE::Modules () const
-   {
-      return m_aModule;
-   }
-
    MODULE::MODULE ()
    {
    }
@@ -241,35 +228,6 @@ namespace SNEEZE
 
    struct SNAPSHOT_PARSER
    {
-      static void Services_Parse (SNAPSHOT_DATA* pStore, const JSON* pRoot)
-      {
-         const JSON* pServices = Json_Member (pRoot, "Services");
-         int32_t     nService  = Json_Length (pServices);
-         int32_t     nIz       = 0;
-
-         while (nIz < nService)
-         {
-            const JSON* pService  = Json_Index (pServices, nIz);
-            const JSON* pModules  = Json_Member (pService, "aModules");
-            int32_t     nModule   = Json_Length (pModules);
-            SERVICE     pEntry;
-            int32_t     nIzModule = 0;
-
-            pEntry.m_sName     = Member_String (pService, "sName");
-            pEntry.m_sType     = Member_String (pService, "sType");
-            pEntry.m_sEndpoint = Member_String (pService, "sEndpoint");
-
-            while (nIzModule < nModule)
-            {
-               pEntry.m_aModule.push_back (Json_As_String (Json_Index (pModules, nIzModule)));
-               nIzModule++;
-            }
-
-            pStore->Services.push_back (pEntry);
-            nIz++;
-         }
-      }
-
       static void Modules_Parse (SNAPSHOT_DATA* pStore, const JSON* pRoot)
       {
          const JSON* pModules = Json_Member (pRoot, "Modules");
@@ -321,8 +279,7 @@ namespace SNEEZE
          pStore.Agent.m_sPlatform        = Member_String (pAgent, "sPlatform");
          pStore.Agent.m_sLanguage        = Member_String (pAgent, "sLanguage");
 
-         Services_Parse (&pStore, pRoot);
-         Modules_Parse  (&pStore, pRoot);
+         Modules_Parse (&pStore, pRoot);
 
          return pStore;
       }

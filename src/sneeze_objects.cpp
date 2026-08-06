@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The typed API surface: FABRIC and its subsystems (CONSOLE, STORAGE, SCENE)
-// plus NODE. Each object is a thin, copyable handle that packs and sends the
-// matching packet. Everything hangs off a FABRIC. Mirrors
+// The typed API surface: HOST and its subsystem views (CONSOLE, STORAGE, SCENE,
+// FABRIC, ...) plus NODE. Each view is a thin, copyable handle that packs and
+// sends the matching packet. Everything hangs off a HOST. Mirrors
 // SneezeSDK/Rust/src/objects.rs.
 
 #include "sneeze.h"
@@ -26,38 +26,39 @@
 namespace SNEEZE
 {
    // ---------------------------------------------------------------------------
-   // FABRIC - the root handle. All subsystems are reached through it.
+   // HOST - the root handle. All subsystem views are reached through it.
    // ---------------------------------------------------------------------------
 
-   FABRIC::FABRIC (uint64_t twFabricIx) :
+   HOST::HOST (uint64_t twFabricIx) :
       m_twFabricIx (twFabricIx)
    {
    }
 
-   uint64_t FABRIC::Index () const { return m_twFabricIx; }
+   uint64_t HOST::Index () const { return m_twFabricIx; }
 
-   CONSOLE     FABRIC::Console     () const { return CONSOLE     (m_twFabricIx); }
-   STORAGE     FABRIC::Storage     () const { return STORAGE     (m_twFabricIx); }
-   SCENE       FABRIC::Scene       () const { return SCENE       (m_twFabricIx); }
-   DATA        FABRIC::Data        () const { return DATA        (m_twFabricIx); }
-   CHRONO      FABRIC::Chrono      () const { return CHRONO      (m_twFabricIx); }
-   PERFORMANCE FABRIC::Performance () const { return PERFORMANCE (m_twFabricIx); }
-   TIMER       FABRIC::Timer       () const { return TIMER       (m_twFabricIx); }
+   CONSOLE     HOST::Console     () const { return CONSOLE     (m_twFabricIx); }
+   STORAGE     HOST::Storage     () const { return STORAGE     (m_twFabricIx); }
+   SCENE       HOST::Scene       () const { return SCENE       (m_twFabricIx); }
+   FABRIC      HOST::Fabric      () const { return FABRIC      (m_twFabricIx); }
+   DATA        HOST::Data        () const { return DATA        (m_twFabricIx); }
+   SERVICES    HOST::Services    () const { return SERVICES    (m_twFabricIx); }
+   CHRONO      HOST::Chrono      () const { return CHRONO      (m_twFabricIx); }
+   PERFORMANCE HOST::Performance () const { return PERFORMANCE (m_twFabricIx); }
+   TIMER       HOST::Timer       () const { return TIMER       (m_twFabricIx); }
 
-   LOCATION FABRIC::Location () const
+   LOCATION HOST::Location () const
    {
-      // Reference () is private on RESOURCE; FABRIC is a friend (mirrors Rust's
+      // Reference () is private on RESOURCE; HOST is a friend (mirrors Rust's
       // crate-private RESOURCE::Reference used only to build LOCATION).
       return LOCATION::New (Snapshot ().Resource.Reference ());
    }
 
-   const RESOURCE&  FABRIC::Resource  () const { return Snapshot ().Resource; }
-   const SIGNATURE& FABRIC::Signature () const { return Snapshot ().Signature; }
-   const AGENT&     FABRIC::Agent     () const { return Snapshot ().Agent; }
-   const CONTAINER& FABRIC::Container () const { return Snapshot ().Container; }
+   const RESOURCE&  HOST::Resource  () const { return Snapshot ().Resource; }
+   const SIGNATURE& HOST::Signature () const { return Snapshot ().Signature; }
+   const AGENT&     HOST::Agent     () const { return Snapshot ().Agent; }
+   const CONTAINER& HOST::Container () const { return Snapshot ().Container; }
 
-   const std::vector<SERVICE>& FABRIC::Services () const { return Snapshot ().Services; }
-   const std::vector<MODULE>&  FABRIC::Modules  () const { return Snapshot ().Modules; }
+   const std::vector<MODULE>&  HOST::Modules  () const { return Snapshot ().Modules; }
 
    // ---------------------------------------------------------------------------
    // CONSOLE - developer console, forwarded to the container's stream.
@@ -274,7 +275,78 @@ namespace SNEEZE
    }
 
    // ---------------------------------------------------------------------------
-   // SCENE - node-tree construction on the fabric's container.
+   // SERVICES - the fabric's declared services, read-only and on-demand, keyed
+   // by service name (the DATA dance, one level by name). Get returns the named
+   // service's whole JSON object as text for the module to parse itself.
+   // ---------------------------------------------------------------------------
+
+   SERVICES::SERVICES (uint64_t twFabricIx) :
+      m_twFabricIx (twFabricIx)
+   {
+   }
+
+   bool SERVICES::Has (const char* sName) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_SERVICES, kSNEEZE_ABI_METHOD_SERVICES_HAS);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Text  (sName);
+
+      return Packet.Send () != 0;
+   }
+
+   int64_t SERVICES::Get_Into (const char* sName, uint8_t* aByte, int32_t nSize) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_SERVICES, kSNEEZE_ABI_METHOD_SERVICES_GET);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Text  (sName);
+      Packet.Write_Bytes (aByte, nSize);
+
+      return Packet.Send ();
+   }
+
+   std::optional<std::string> SERVICES::Get (const char* sName) const
+   {
+      std::optional<std::string> sResult;
+      std::vector<uint8_t>       aByte (256);
+      int64_t                    nProbe = Get_Into (sName, aByte.data (), (int32_t) aByte.size ());
+
+      if (nProbe > 0)
+      {
+         size_t nSizeNeeded = (size_t) nProbe;
+         bool   bValid      = true;
+
+         if (nSizeNeeded > aByte.size ())
+         {
+            aByte.assign (nSizeNeeded, 0);
+
+            int64_t nAgain = Get_Into (sName, aByte.data (), (int32_t) aByte.size ());
+
+            if (nAgain > 0)
+            {
+               nSizeNeeded = (size_t) nAgain;
+            }
+            else
+            {
+               bValid = false;
+            }
+         }
+
+         if (bValid)
+         {
+            size_t nCount = (nSizeNeeded < aByte.size ()) ? nSizeNeeded : aByte.size ();
+
+            sResult = std::string (reinterpret_cast<const char*> (aByte.data ()), nCount);
+         }
+      }
+
+      return sResult;
+   }
+
+   // ---------------------------------------------------------------------------
+   // SCENE - scene-global state (type 6). Methods (Ambient/Directional/Background
+   // get/set) are not implemented yet; the view exists so HOST::Scene () is ready.
    // ---------------------------------------------------------------------------
 
    SCENE::SCENE (uint64_t twFabricIx) :
@@ -282,19 +354,42 @@ namespace SNEEZE
    {
    }
 
-   NODE SCENE::Node_Root (const SNEEZE_ABI_MAPOBJECT& pObject) const
+   // ---------------------------------------------------------------------------
+   // FABRIC - the node-tree API on the fabric's container (type 7). Method order
+   // matches sneeze_abi.h.
+   // ---------------------------------------------------------------------------
+
+   FABRIC::FABRIC (uint64_t twFabricIx) :
+      m_twFabricIx (twFabricIx)
    {
-      PACKET Packet (kSNEEZE_ABI_TYPE_SCENE, kSNEEZE_ABI_METHOD_SCENE_NODE_ROOT);
-
-      Packet.Write_Qword (m_twFabricIx);
-      Packet.Write_Bytes (pObject.Pointer (), (int32_t) SNEEZE_ABI_MAPOBJECT::SIZE);
-
-      return NODE ((uint64_t) Packet.Send ());
    }
 
-   NODE SCENE::Node_Map (const char* sPath) const
+   // Connect a map service. Node_Map_Service takes a caller-filled struct; the _Ex
+   // form names a service the host reads from the fabric's Services[name] and
+   // fills the struct itself. Both hand the host a SNEEZE_ABI_MAP_SERVICE.
+   bool FABRIC::Node_Map_Service (const MAP_SERVICE& service) const
    {
-      PACKET Packet (kSNEEZE_ABI_TYPE_SCENE, kSNEEZE_ABI_METHOD_SCENE_NODE_MAP);
+      PACKET Packet (kSNEEZE_ABI_TYPE_FABRIC, kSNEEZE_ABI_METHOD_FABRIC_NODE_MAP_SERVICE);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Bytes (reinterpret_cast<const uint8_t*> (&service), (int32_t) SNEEZE_ABI_MAP_SERVICE_SIZE);
+
+      return Packet.Send () != 0;
+   }
+
+   bool FABRIC::Node_Map_Service_Ex (const char* sName) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_FABRIC, kSNEEZE_ABI_METHOD_FABRIC_NODE_MAP_SERVICE_EX);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Text  (sName);
+
+      return Packet.Send () != 0;
+   }
+
+   NODE FABRIC::Node_Map_Data (const char* sPath) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_FABRIC, kSNEEZE_ABI_METHOD_FABRIC_NODE_MAP_DATA);
 
       Packet.Write_Qword (m_twFabricIx);
       Packet.Write_Text  (sPath);
@@ -302,18 +397,28 @@ namespace SNEEZE
       return NODE ((uint64_t) Packet.Send ());
    }
 
-   NODE SCENE::Node_Open (const SNEEZE_ABI_MAPOBJECT& pObject) const
+   NODE FABRIC::Node_Root (const SNEEZE_ABI_MAPOBJECT& pObject) const
    {
-      PACKET Packet (kSNEEZE_ABI_TYPE_SCENE, kSNEEZE_ABI_METHOD_SCENE_NODE_OPEN);
+      PACKET Packet (kSNEEZE_ABI_TYPE_FABRIC, kSNEEZE_ABI_METHOD_FABRIC_NODE_ROOT);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Bytes (pObject.Pointer (), (int32_t) SNEEZE_ABI_MAPOBJECT::SIZE);
+
+      return NODE ((uint64_t) Packet.Send ());
+   }
+
+   NODE FABRIC::Node_Open (const SNEEZE_ABI_MAPOBJECT& pObject) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_FABRIC, kSNEEZE_ABI_METHOD_FABRIC_NODE_OPEN);
 
       Packet.Write_Bytes (pObject.Pointer (), (int32_t) SNEEZE_ABI_MAPOBJECT::SIZE);
 
       return NODE ((uint64_t) Packet.Send ());
    }
 
-   bool SCENE::Node_Close (NODE pNode) const
+   bool FABRIC::Node_Close (NODE pNode) const
    {
-      PACKET Packet (kSNEEZE_ABI_TYPE_SCENE, kSNEEZE_ABI_METHOD_SCENE_NODE_CLOSE);
+      PACKET Packet (kSNEEZE_ABI_TYPE_FABRIC, kSNEEZE_ABI_METHOD_FABRIC_NODE_CLOSE);
 
       Packet.Write_Qword (pNode.Composed ());
 
