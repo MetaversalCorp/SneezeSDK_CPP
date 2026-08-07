@@ -37,7 +37,6 @@ namespace SNEEZE
       CONTAINER             Container;
       SIGNATURE             Signature;
       AGENT                 Agent;
-      std::vector<SERVICE>  Services;
       std::vector<MODULE>   Modules;
    };
 

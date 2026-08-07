@@ -20,10 +20,11 @@
 // (Sneeze.Call) and a handful of exports; this SDK hides that behind typed
 // objects, mirroring the Rust SDK (see SneezeSDK/Rust) class for class.
 //
-// The object model is rooted at a FABRIC. The engine hands your INSTANCE::Open
-// a FABRIC; from it you reach CONSOLE, STORAGE, DATA, SCENE, and the immutable
+// The object model is rooted at a HOST. The engine hands your INSTANCE::Open a
+// HOST* (persistent for that fabric's lifetime); from it you reach CONSOLE,
+// STORAGE, DATA, SERVICES, FABRIC (the node-tree API), and the immutable
 // Open snapshot views. Nodes are mutated through NODE. Builders are
-// SNEEZE_ABI_MAPOBJECT values filled then handed to SCENE.
+// SNEEZE_ABI_MAPOBJECT values filled then handed to FABRIC.
 //
 // You implement the lifecycle by subclassing INSTANCE and placing
 // SNEEZE_INSTANCE (YOUR_TYPE) once. Example:
@@ -33,13 +34,13 @@
 //       class MY_MODULE : public SNEEZE::INSTANCE
 //       {
 //       public:
-//          void Open (SNEEZE::FABRIC pFabric) override
+//          void Open (SNEEZE::HOST* pHost) override
 //          {
-//             pFabric.Console ().Log ("hello from wasm");
+//             pHost->Console ().Log ("hello from wasm");
 //
 //             SNEEZE::SNEEZE_ABI_MAPOBJECT pRoot = SNEEZE::SNEEZE_ABI_MAPOBJECT::Physical ();
 //             pRoot.Name ("Stool").Reference ("assets/Stool.glb");
-//             pFabric.Scene ().Node_Root (pRoot);
+//             pHost->Fabric ().Node_Root (pRoot);
 //          }
 //       };
 //
@@ -60,10 +61,12 @@
 
 namespace SNEEZE
 {
+   class HOST;
    class FABRIC;
    class CONSOLE;
    class STORAGE;
    class DATA;
+   class SERVICES;
    class SCENE;
    class NODE;
    class CHRONO;
@@ -75,15 +78,21 @@ namespace SNEEZE
    class CONTAINER;
    class SIGNATURE;
    class AGENT;
-   class SERVICE;
    class MODULE;
    class SNEEZE_ABI_MAPOBJECT;
+
+   // The map-service connection wire struct (sneeze_abi.h), used by FABRIC's
+   // Node_Map_Service. A plain value the caller fills; there is no builder (unlike
+   // MAPOBJECT), so the raw ABI struct is aliased here for an ergonomic name.
+   typedef SNEEZE_ABI_MAP_SERVICE MAP_SERVICE;
 
    // ---------------------------------------------------------------------------
    // INSTANCE - the lifecycle a guest module implements. Subclass and override
    // only what you use; defaults are no-ops. Wire it up with SNEEZE_INSTANCE.
-   // Because one WASM instance can serve several fabrics at once, key any
-   // per-fabric state you retain by FABRIC::Index ().
+   // Because one WASM instance can serve several fabrics at once, each fabric
+   // gets its own persistent HOST* (allocated at Open, freed after Close, stable
+   // across every callback in between); key any per-fabric state you retain by
+   // the HOST* itself (or HOST::Index ()).
    // ---------------------------------------------------------------------------
 
    class INSTANCE
@@ -92,19 +101,19 @@ namespace SNEEZE
       virtual ~INSTANCE ();
 
       virtual void Init ();
-      virtual void Open (FABRIC pFabric);
-      virtual void Close (FABRIC pFabric);
+      virtual void Open (HOST* pHost);
+      virtual void Close (HOST* pHost);
       virtual void Shutdown ();
 
-      // A timer armed via FABRIC::Timer fired. twTimerIx is the id Set/Interval
+      // A timer armed via HOST::Timer fired. twTimerIx is the id Set/Interval
       // returned; qwParam is the cookie passed when arming. Default: ignore.
-      virtual void Timer (FABRIC pFabric, uint64_t twTimerIx, uint64_t qwParam);
+      virtual void Timer (HOST* pHost, uint64_t twTimerIx, uint64_t qwParam);
    };
 
    // ---------------------------------------------------------------------------
    // SNEEZE_ABI_MAPOBJECT - the 528-byte map-object wire struct and its fluent
-   // builder. Fill one in guest memory, then hand it to SCENE::Node_Root /
-   // SCENE::Node_Open. Layout mirrors sneeze_abi.h field for field.
+   // builder. Fill one in guest memory, then hand it to FABRIC::Node_Root /
+   // FABRIC::Node_Open. Layout mirrors sneeze_abi.h field for field.
    // ---------------------------------------------------------------------------
 
    class SNEEZE_ABI_MAPOBJECT
@@ -170,7 +179,7 @@ namespace SNEEZE
       void Panel      (const char* sRml) const;
 
    private:
-      friend class SCENE;
+      friend class FABRIC;
 
       uint64_t m_qwComposed;
    };
@@ -276,7 +285,8 @@ namespace SNEEZE
    };
 
    // ---------------------------------------------------------------------------
-   // CONSOLE / STORAGE / DATA / SCENE - singleton subsystems off a FABRIC.
+   // CONSOLE / STORAGE / DATA / SERVICES / FABRIC - subsystem views off
+   // a HOST. Each is a thin handle carrying the fabric index.
    // ---------------------------------------------------------------------------
 
    class CONSOLE
@@ -298,7 +308,7 @@ namespace SNEEZE
       void Group_End       () const;
 
    private:
-      friend class FABRIC;
+      friend class HOST;
 
       explicit CONSOLE (uint64_t twFabricIx);
 
@@ -316,7 +326,7 @@ namespace SNEEZE
       bool                     Remove (eSNEEZE_ABI_SILO_SCOPE eScope, const char* sPath) const;
 
    private:
-      friend class FABRIC;
+      friend class HOST;
 
       explicit STORAGE (uint64_t twFabricIx);
 
@@ -332,7 +342,7 @@ namespace SNEEZE
       std::optional<std::string> Get (const char* sPath) const;
 
    private:
-      friend class FABRIC;
+      friend class HOST;
 
       explicit DATA (uint64_t twFabricIx);
 
@@ -341,18 +351,71 @@ namespace SNEEZE
       uint64_t m_twFabricIx;
    };
 
-   class SCENE
+   // SERVICES - the fabric's declared services, read-only and on-demand, keyed
+   // by service name (the DATA model, one level by name rather than a dotted
+   // path). A service object may carry any fields the fabric author chose, so
+   // Get returns the named service's whole JSON object as text for the module to
+   // parse itself (std::nullopt for an absent service).
+   class SERVICES
    {
    public:
-      NODE Node_Root  (const SNEEZE_ABI_MAPOBJECT& pObject) const;
-      NODE Node_Map   (const char* sPath) const;
-      NODE Node_Open  (const SNEEZE_ABI_MAPOBJECT& pObject) const;
-      bool Node_Close (NODE pNode) const;
+      bool                       Has (const char* sName) const;
+      std::optional<std::string> Get (const char* sName) const;
 
    private:
-      friend class FABRIC;
+      friend class HOST;
+
+      explicit SERVICES (uint64_t twFabricIx);
+
+      int64_t Get_Into (const char* sName, uint8_t* aByte, int32_t nSize) const;
+
+      uint64_t m_twFabricIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // SCENE - scene-global state: ambient light, directional light, and
+   // background. Its methods (the Ambient/Directional/Background get/set pairs)
+   // are not implemented yet; this view exists so HOST::Scene () is ready for
+   // them. Reached through HOST::Scene ().
+   // ---------------------------------------------------------------------------
+
+   class SCENE
+   {
+   private:
+      friend class HOST;
 
       explicit SCENE (uint64_t twFabricIx);
+
+      [[maybe_unused]] uint64_t m_twFabricIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // FABRIC - the node-tree API. Build and manage the fabric's nodes on its
+   // container, or hand the fabric to a browser-assigned map service. Reached
+   // through HOST::Fabric ().
+   // ---------------------------------------------------------------------------
+
+   class FABRIC
+   {
+   public:
+      // Connect a map service. Node_Map_Service takes a caller-filled MAP_SERVICE
+      // (from the module's own knowledge, or from HOST::Services ().Get (name),
+      // which it parses); Node_Map_Service_Ex names a service the host reads from
+      // the fabric's Services[name] and fills the struct itself. Both return true
+      // if the host accepted the connection. After either, the module no longer
+      // mutates this fabric's nodes directly.
+      bool Node_Map_Service    (const MAP_SERVICE& service) const;
+      bool Node_Map_Service_Ex (const char* sName) const;
+
+      NODE Node_Map_Data (const char* sPath) const;
+      NODE Node_Root     (const SNEEZE_ABI_MAPOBJECT& pObject) const;
+      NODE Node_Open     (const SNEEZE_ABI_MAPOBJECT& pObject) const;
+      bool Node_Close    (NODE pNode) const;
+
+   private:
+      friend class HOST;
+
+      explicit FABRIC (uint64_t twFabricIx);
 
       uint64_t m_twFabricIx;
    };
@@ -370,7 +433,7 @@ namespace SNEEZE
       MOMENT  Now  () const;                                 // "now" as a filled MOMENT
 
    private:
-      friend class FABRIC;
+      friend class HOST;
 
       explicit CHRONO (uint64_t twFabricIx);
 
@@ -389,7 +452,7 @@ namespace SNEEZE
       MOMENT  Origin () const;                               // wall MOMENT at t0 (JS timeOrigin)
 
    private:
-      friend class FABRIC;
+      friend class HOST;
 
       explicit PERFORMANCE (uint64_t twFabricIx);
 
@@ -410,7 +473,7 @@ namespace SNEEZE
       bool     Clear    (uint64_t twTimerIx) const;
 
    private:
-      friend class FABRIC;
+      friend class HOST;
 
       explicit TIMER (uint64_t twFabricIx);
 
@@ -438,7 +501,7 @@ namespace SNEEZE
       std::string Origin   () const;
 
    private:
-      friend class FABRIC;
+      friend class HOST;
 
       LOCATION ();
 
@@ -455,7 +518,7 @@ namespace SNEEZE
       const char* Name () const;
 
    private:
-      friend class FABRIC;
+      friend class HOST;
       friend struct SNAPSHOT_DATA;
       friend struct SNAPSHOT_PARSER;
 
@@ -540,26 +603,6 @@ namespace SNEEZE
       std::string m_sLanguage;
    };
 
-   class SERVICE
-   {
-   public:
-      const char*              Name     () const;
-      const char*              Type     () const;
-      const char*              Endpoint () const;
-      const std::vector<std::string>& Modules () const;
-
-   private:
-      friend struct SNAPSHOT_DATA;
-      friend struct SNAPSHOT_PARSER;
-
-      SERVICE ();
-
-      std::string              m_sName;
-      std::string              m_sType;
-      std::string              m_sEndpoint;
-      std::vector<std::string> m_aModule;
-   };
-
    class MODULE
    {
    public:
@@ -577,20 +620,25 @@ namespace SNEEZE
    };
 
    // ---------------------------------------------------------------------------
-   // FABRIC - the root handle. All subsystems are reached through it.
+   // HOST - the root handle: the browser host as the guest module sees it. The
+   // engine allocates one per fabric at Open and hands your INSTANCE a HOST*
+   // that stays valid until after Close. Every subsystem view is reached through
+   // it. Scene node construction lives on the FABRIC view (Fabric ()).
    // ---------------------------------------------------------------------------
 
-   class FABRIC
+   class HOST
    {
    public:
-      explicit FABRIC (uint64_t twFabricIx);
+      explicit HOST (uint64_t twFabricIx);
 
       uint64_t Index () const;
 
       CONSOLE     Console     () const;
       STORAGE     Storage     () const;
       SCENE       Scene       () const;
+      FABRIC      Fabric      () const;
       DATA        Data        () const;
+      SERVICES    Services    () const;
       CHRONO      Chrono      () const;
       PERFORMANCE Performance () const;
       TIMER       Timer       () const;
@@ -600,7 +648,6 @@ namespace SNEEZE
       const SIGNATURE&         Signature () const;
       const AGENT&             Agent     () const;
       const CONTAINER&         Container () const;
-      const std::vector<SERVICE>& Services () const;
       const std::vector<MODULE>&  Modules  () const;
 
    private:
@@ -618,6 +665,13 @@ namespace SNEEZE
 
    INSTANCE* Instance_Get ();
    void      Instance_Set (INSTANCE* pInstance);
+
+   // Internal: the per-fabric HOST registry the SNEEZE_INSTANCE exports drive.
+   // Host_Acquire creates (or returns) the fabric's HOST at Open; Host_Find
+   // returns it during a callback; Host_Release destroys it after Close.
+   HOST* Host_Acquire (uint64_t twFabricIx);
+   HOST* Host_Find    (uint64_t twFabricIx);
+   void  Host_Release (uint64_t twFabricIx);
 }
 
 // ---------------------------------------------------------------------------
@@ -662,13 +716,14 @@ namespace SNEEZE
    {                                                                           \
       Sneeze_Instance_Register ();                                             \
       SNEEZE::Snapshot_Load (nOffset, nSize);                                  \
-      SNEEZE::Instance_Get ()->Open (SNEEZE::FABRIC (twFabricIx));             \
+      SNEEZE::Instance_Get ()->Open (SNEEZE::Host_Acquire (twFabricIx));       \
    }                                                                           \
    extern "C" __attribute__ ((export_name ("Close")))                          \
    void Sneeze_Export_Close (uint64_t twFabricIx)                              \
    {                                                                           \
       Sneeze_Instance_Register ();                                             \
-      SNEEZE::Instance_Get ()->Close (SNEEZE::FABRIC (twFabricIx));            \
+      SNEEZE::Instance_Get ()->Close (SNEEZE::Host_Find (twFabricIx));         \
+      SNEEZE::Host_Release (twFabricIx);                                       \
    }                                                                           \
    extern "C" __attribute__ ((export_name ("Shutdown"), noinline))             \
    void Sneeze_Export_Shutdown (void)                                          \

@@ -75,16 +75,16 @@ fabric's root node, and doubles its scale:
 class MY_MODULE : public SNEEZE::INSTANCE
 {
 public:
-   void Open (SNEEZE::FABRIC pFabric) override
+   void Open (SNEEZE::HOST* pHost) override
    {
       SNEEZE::SNEEZE_ABI_MAPOBJECT pRoot = SNEEZE::SNEEZE_ABI_MAPOBJECT::Physical ();
       SNEEZE::NODE                pNode;
 
-      pFabric.Console ().Log ("hello from wasm");
+      pHost->Console ().Log ("hello from wasm");
 
       pRoot.Name ("Stool").Reference ("assets/Stool.glb");
 
-      pNode = pFabric.Scene ().Node_Root (pRoot);
+      pNode = pHost->Fabric ().Node_Root (pRoot);
 
       if (pNode.IsValid ())
       {
@@ -107,7 +107,7 @@ to run, and carries an (empty here) `Data` block:
 ```json
 {
    "Container": "example-cppwasm",
-   "Services": [],
+   "Services": {},
    "Modules": [
       { "sUrl": "wasm/module_cpp.wasm" }
    ],

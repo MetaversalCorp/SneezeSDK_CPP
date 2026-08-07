@@ -21,6 +21,7 @@
 
 #include <cstdlib>
 #include <cstdint>
+#include <vector>
 
 namespace SNEEZE
 {
@@ -53,23 +54,23 @@ namespace SNEEZE
    {
    }
 
-   void INSTANCE::Open (FABRIC pFabric)
+   void INSTANCE::Open (HOST* pHost)
    {
-      (void) pFabric;
+      (void) pHost;
    }
 
-   void INSTANCE::Close (FABRIC pFabric)
+   void INSTANCE::Close (HOST* pHost)
    {
-      (void) pFabric;
+      (void) pHost;
    }
 
    void INSTANCE::Shutdown ()
    {
    }
 
-   void INSTANCE::Timer (FABRIC pFabric, uint64_t twTimerIx, uint64_t qwParam)
+   void INSTANCE::Timer (HOST* pHost, uint64_t twTimerIx, uint64_t qwParam)
    {
-      (void) pFabric;
+      (void) pHost;
       (void) twTimerIx;
       (void) qwParam;
    }
@@ -82,6 +83,57 @@ namespace SNEEZE
    INSTANCE* Instance_Get ()
    {
       return g_pInstance;
+   }
+
+   // ---------------------------------------------------------------------------
+   // HOST registry - one persistent HOST per fabric, keyed by fabric index. The
+   // SNEEZE_INSTANCE Open export acquires it (creating on first use); callbacks
+   // find it; the Close export releases it. One WASM instance can serve several
+   // fabrics, so several HOSTs may be live at once.
+   // ---------------------------------------------------------------------------
+
+   static std::vector<HOST*> g_apHost;
+
+   HOST* Host_Find (uint64_t twFabricIx)
+   {
+      HOST* pFound = nullptr;
+
+      for (size_t nIz = 0; nIz < g_apHost.size (); ++nIz)
+      {
+         if (g_apHost[nIz]->Index () == twFabricIx)
+         {
+            pFound = g_apHost[nIz];
+            break;
+         }
+      }
+
+      return pFound;
+   }
+
+   HOST* Host_Acquire (uint64_t twFabricIx)
+   {
+      HOST* pHost = Host_Find (twFabricIx);
+
+      if (pHost == nullptr)
+      {
+         pHost = new HOST (twFabricIx);
+         g_apHost.push_back (pHost);
+      }
+
+      return pHost;
+   }
+
+   void Host_Release (uint64_t twFabricIx)
+   {
+      for (size_t nIz = 0; nIz < g_apHost.size (); ++nIz)
+      {
+         if (g_apHost[nIz]->Index () == twFabricIx)
+         {
+            delete g_apHost[nIz];
+            g_apHost.erase (g_apHost.begin () + nIz);
+            break;
+         }
+      }
    }
 
    // --- Memory + event helpers used by the SNEEZE_INSTANCE exports. ---
@@ -155,7 +207,7 @@ namespace SNEEZE
             uint64_t       twTimerIx  = Read_Le64 (aPayload +  8);
             uint64_t       qwParam    = Read_Le64 (aPayload + 16);
 
-            Instance_Get ()->Timer (FABRIC (twFabricIx), twTimerIx, qwParam);
+            Instance_Get ()->Timer (Host_Find (twFabricIx), twTimerIx, qwParam);
          }
       }
 
