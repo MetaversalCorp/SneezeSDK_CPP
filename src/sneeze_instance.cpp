@@ -15,7 +15,8 @@
 // Lifecycle plumbing behind SNEEZE_INSTANCE: runtime init, Alloc/Free/Notify,
 // and the INSTANCE registry. The seven raw ABI exports themselves are emitted
 // by the SNEEZE_INSTANCE macro in the guest module (the C++ twin of Rust's
-// instance! macro).
+// instance! macro). getSDKVersion lives here too, as the SDK's own identity
+// rather than any one subsystem's.
 
 #include "sneeze.h"
 
@@ -26,6 +27,16 @@
 namespace SNEEZE
 {
    static INSTANCE* g_pInstance = nullptr;
+
+   // ---------------------------------------------------------------------------
+   // SDK version. A compile-time constant from sneeze_version.h, handed out as a
+   // function so a module can log it without stringifying the macros itself.
+   // ---------------------------------------------------------------------------
+
+   const char* getSDKVersion ()
+   {
+      return SNEEZE_SDK_VERSION_STRING;
+   }
 
    // ---------------------------------------------------------------------------
    // Runtime init. Emscripten puts C++ runtime setup (including emmalloc) in

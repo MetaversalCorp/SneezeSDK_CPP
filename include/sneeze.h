@@ -58,6 +58,7 @@
 #include <vector>
 
 #include "sneeze_abi.h"
+#include "sneeze_version.h"
 
 namespace SNEEZE
 {
@@ -85,6 +86,21 @@ namespace SNEEZE
    // Node_Map_Service. A plain value the caller fills; there is no builder (unlike
    // MAPOBJECT), so the raw ABI struct is aliased here for an ergonomic name.
    typedef SNEEZE_ABI_MAP_SERVICE MAP_SERVICE;
+
+   // ---------------------------------------------------------------------------
+   // VERSION - this SDK's own release version, from sneeze_version.h. Distinct
+   // from SNEEZE_ABI_VERSION (sneeze_abi.h), which versions the wire framing and
+   // moves only on a breaking packet-format change. Use the macros to compile
+   // against a minimum, and getSDKVersion for a printable string:
+   //
+   //    #if SNEEZE_SDK_VERSION_MAJOR >= 1
+   //    pHost->Console ().Log (SNEEZE::getSDKVersion ());
+   //
+   // The returned pointer is a string literal with static storage - never free
+   // it. A build may override the version; see sneeze_version.h.
+   // ---------------------------------------------------------------------------
+
+   const char* getSDKVersion ();
 
    // ---------------------------------------------------------------------------
    // INSTANCE - the lifecycle a guest module implements. Subclass and override
