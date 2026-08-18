@@ -429,6 +429,22 @@ Snapshot getters returning `const char*` return a stable pointer owned by the
 SDK, valid until the next `Open`, never null (a missing field yields an empty
 string).
 
+### SDK version
+
+This SDK's own release version, from `include/sneeze_version.h`. Distinct from
+`SNEEZE_ABI_VERSION` (declared in `sneeze_abi.h`), which versions the wire
+framing and moves only on a breaking packet-format change. See
+[Versioning](#versioning).
+
+```cpp
+const char* SNEEZE::getSDKVersion ();    // "0.1.0" - a literal, never free it
+
+#define SNEEZE_SDK_VERSION_MAJOR   0
+#define SNEEZE_SDK_VERSION_MINOR   1
+#define SNEEZE_SDK_VERSION_PATCH   0
+#define SNEEZE_SDK_VERSION_STRING  "0.1.0"
+```
+
 ### INSTANCE
 
 See SneezeSDK `docs/api/INSTANCE.md`. Subclass it, override any subset (each has
@@ -765,12 +781,77 @@ A full rebuild takes seconds, so just re-run the
 
 - your module source (`examples/cppstool/src/module.cpp` or your own)
 - any SDK source under `src/`
-- `include/sneeze.h`
+- `include/sneeze.h` or `include/sneeze_version.h`
 - the sibling `SneezeSDK/include/sneeze_abi.h`
 
 **Always redeploy after rebuilding.** A stale `.wasm` on the CDN is
 indistinguishable from a code bug at load time - see
 [Runtime initialization](#runtime-initialization).
+
+---
+
+## Versioning
+
+Two versions travel with a module, on separate axes:
+
+| Version | Declared in | Meaning | Moves when |
+|---------|-------------|---------|------------|
+| `SNEEZE_SDK_VERSION_*` | `include/sneeze_version.h` (this repo) | The release version of this C++ binding | This SDK cuts a release |
+| `SNEEZE_ABI_VERSION` | `sneeze_abi.h` (sibling **SneezeSDK**) | The wire-framing version | The packet format breaks - never for adding a method |
+
+### Reading it
+
+`sneeze.h` pulls in `sneeze_version.h`, so a module needs no extra include:
+
+```cpp
+#include "sneeze.h"
+
+class MY_MODULE : public SNEEZE::INSTANCE
+{
+public:
+   void Open (SNEEZE::HOST* pHost) override
+   {
+      pHost->Console ().Log (SNEEZE::getSDKVersion ());   // "0.1.0"
+
+#if SNEEZE_SDK_VERSION_MAJOR >= 1
+      // compile-time branch on the SDK release
+#endif
+   }
+};
+```
+
+`getSDKVersion` returns a string literal with static storage - do not free it.
+
+### Setting it
+
+The `VERSION` file at the repo root is the human-facing source of truth, and
+`include/sneeze_version.h` mirrors it. **Bump both together when you cut a
+release.** Two files rather than one is a deliberate trade: the numbers are
+committed in a header so the bare `em++` commands in
+[Quick Start](#quick-start) compile with no configure step and no generated
+file.
+
+Every macro is wrapped in `#ifndef`, so any build can override it:
+
+```bash
+em++ -DSNEEZE_SDK_VERSION_MAJOR=1 -DSNEEZE_SDK_VERSION_MINOR=2 -DSNEEZE_SDK_VERSION_PATCH=0 ...
+```
+
+`SNEEZE_SDK_VERSION_STRING` is derived from the three numbers, so overriding
+them updates the string too. Override the string on its own only for a label
+the numbers cannot spell (`"1.2.0-rc1"`); the numeric macros then keep their
+existing values.
+
+A `make` build does this for you - it reads `VERSION` and passes the three
+numbers through, so it carries what the file says even if the header defaults
+have drifted:
+
+```bash
+make version        # print the version in VERSION
+make                # build with VERSION's numbers injected
+```
+
+CI can inject a version the same way without editing any file.
 
 ---
 
@@ -829,7 +910,8 @@ the third crosses a repository boundary.
 
 ### The moving parts
 
-- **`include/sneeze.h`** - the public header, and the only one a module includes. Declares every class in [Class reference](#class-reference), the `MAP_SERVICE` typedef, and the `SNEEZE_INSTANCE` macro.
+- **`include/sneeze.h`** - the public header, and the only one a module includes. Declares every class in [Class reference](#class-reference), the `MAP_SERVICE` typedef, and the `SNEEZE_INSTANCE` macro. It pulls in `sneeze_version.h`, so a module gets the version macros for free.
+- **`include/sneeze_version.h`** - the `SNEEZE_SDK_VERSION_*` macros behind `getSDKVersion`, mirroring the root `VERSION` file. See [Versioning](#versioning).
 - **`src/sneeze_ffi.cpp` / `.h`** - the single host import (`Sneeze.Call`) and the packet writer that feeds it. Builds an 8-byte header (`wType`, `wMethod`, `dwSize`) plus little-endian scalar fields; strings and blobs travel as `(offset, length)` pairs into guest memory, never inlined.
 - **`src/sneeze_objects.cpp`** - the typed subsystem views (HOST, CONSOLE, STORAGE, DATA, SERVICES, FABRIC, NODE). Each method packs and sends the matching packet.
 - **`src/sneeze_mapobject.cpp`** - the 528-byte `SNEEZE_ABI_MAPOBJECT` wire struct and its fluent builder. The one payload that stays raw binary rather than field-serialized.
@@ -866,10 +948,12 @@ mis-built artifact: rebuild from the current SDK sources (which include
 SneezeSDK_CPP/
 +-- README.md
 +-- LICENSE                       Apache 2.0
-+-- Makefile                      Optional convenience wrapper around em++
++-- VERSION                       SDK release version - source of truth (see Versioning)
++-- Makefile                      Optional em++ wrapper; injects VERSION at build time
 +-- .gitignore
 +-- include/
 |   +-- sneeze.h                  THE public header - the only one a module includes
+|   +-- sneeze_version.h          SNEEZE_SDK_VERSION_* macros, mirroring VERSION
 +-- src/                          SDK implementation (all seven compiled into every module)
 |   +-- sneeze_ffi.cpp/.h         Sneeze.Call import + packet writer
 |   +-- sneeze_json.cpp/.h        Minimal JSON reader (private; snapshot parsing only)
