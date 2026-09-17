@@ -45,6 +45,7 @@ namespace SNEEZE
    CHRONO      HOST::Chrono      () const { return CHRONO      (m_twFabricIx); }
    PERFORMANCE HOST::Performance () const { return PERFORMANCE (m_twFabricIx); }
    TIMER       HOST::Timer       () const { return TIMER       (m_twFabricIx); }
+   NETWORK     HOST::Network     () const { return NETWORK     (m_twFabricIx); }
 
    LOCATION HOST::Location () const
    {
@@ -631,4 +632,469 @@ namespace SNEEZE
 
       return Packet.Send () != 0;
    }
+
+   // ---------------------------------------------------------------------------
+   // NETWORK - the fabric's window onto the network. Request_Open hands back a
+   // REQUEST handle (0 = refused); the URL is resolved host-side against the
+   // fabric's own URL.
+   // ---------------------------------------------------------------------------
+
+   NETWORK::NETWORK (uint64_t twFabricIx) :
+      m_twFabricIx (twFabricIx)
+   {
+   }
+
+   REQUEST NETWORK::Request_Open (eSNEEZE_ABI_REQUEST_VERB eVerb, const char* sUrl) const
+   {
+      return Request_Open_Ex (eVerb, sUrl, "");
+   }
+
+   REQUEST NETWORK::Request_Open_Ex (eSNEEZE_ABI_REQUEST_VERB eVerb, const char* sUrl, const char* sIntegrity) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_OPEN);
+
+      Packet.Write_Qword  (m_twFabricIx);
+      Packet.Write_Number ((int32_t) eVerb);
+      Packet.Write_Text   (sUrl);
+      Packet.Write_Text   (sIntegrity);
+
+      return REQUEST ((uint64_t) Packet.Send ());
+   }
+
+   SOCKET NETWORK::Socket_Open (const char* sUrl) const
+   {
+      return Socket_Open_Ex (sUrl, "");
+   }
+
+   SOCKET NETWORK::Socket_Open_Ex (const char* sUrl, const char* sProtocol) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_SOCKET_OPEN);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Text  (sUrl);
+      Packet.Write_Text  (sProtocol);
+
+      return SOCKET ((uint64_t) Packet.Send ());
+   }
+
+   // ---------------------------------------------------------------------------
+   // REQUEST - one HTTP exchange. Every method past OPEN is addressed by the
+   // request handle alone, so the packets are uniform: the handle, then whatever
+   // that method needs.
+   // ---------------------------------------------------------------------------
+
+   REQUEST::REQUEST () :
+      m_twRequestIx (0)
+   {
+   }
+
+   REQUEST::REQUEST (uint64_t twRequestIx) :
+      m_twRequestIx (twRequestIx)
+   {
+   }
+
+   uint64_t REQUEST::Index   () const { return m_twRequestIx; }
+   bool     REQUEST::IsValid () const { return m_twRequestIx != 0; }
+
+   // The shape shared by every handle-only scalar read (State/Status/Size/cached).
+   int64_t REQUEST::Scalar (uint16_t wMethod) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twRequestIx);
+
+      return Packet.Send ();
+   }
+
+   bool REQUEST::Header_Set (const char* sName, const char* sValue) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_HEADER_SET);
+
+      Packet.Write_Qword (m_twRequestIx);
+      Packet.Write_Text  (sName);
+      Packet.Write_Text  (sValue);
+
+      return Packet.Send () != 0;
+   }
+
+   bool REQUEST::Timeout_Set (int32_t nMilli) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_TIMEOUT_SET);
+
+      Packet.Write_Qword  (m_twRequestIx);
+      Packet.Write_Number (nMilli);
+
+      return Packet.Send () != 0;
+   }
+
+   bool REQUEST::Issue (const uint8_t* aByte, int32_t nSize) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_SEND);
+
+      Packet.Write_Qword (m_twRequestIx);
+      Packet.Write_Bytes (aByte, nSize);
+
+      return Packet.Send () != 0;
+   }
+
+   bool REQUEST::Send () const
+   {
+      return Issue (nullptr, 0);
+   }
+
+   bool REQUEST::Send_Text (const char* sText) const
+   {
+      int32_t nSize = 0;
+
+      while (sText != nullptr  &&  sText[nSize] != '\0')
+         ++nSize;
+
+      return Issue (reinterpret_cast<const uint8_t*> (sText), nSize);
+   }
+
+   bool REQUEST::Send_Bytes (const uint8_t* aByte, int32_t nSize) const
+   {
+      return Issue (aByte, nSize);
+   }
+
+   bool REQUEST::Abort () const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_ABORT);
+
+      Packet.Write_Qword (m_twRequestIx);
+
+      return Packet.Send () != 0;
+   }
+
+   bool REQUEST::Close () const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_CLOSE);
+
+      Packet.Write_Qword (m_twRequestIx);
+
+      return Packet.Send () != 0;
+   }
+
+   eSNEEZE_ABI_REQUEST_STATE REQUEST::State () const
+   {
+      return (eSNEEZE_ABI_REQUEST_STATE) Scalar (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_STATE);
+   }
+
+   int32_t REQUEST::Status   () const { return (int32_t) Scalar (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_STATUS); }
+   int64_t REQUEST::Size     () const { return           Scalar (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_SIZE); }
+   bool    REQUEST::IsCached () const { return           Scalar (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_IS_CACHED) != 0; }
+
+   int64_t REQUEST::Text_Into (uint16_t wMethod, uint8_t* aByte, int32_t nSize) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twRequestIx);
+      Packet.Write_Bytes (aByte, nSize);
+
+      return Packet.Send ();
+   }
+
+   // The STORAGE/DATA dance: one probe into a small buffer, then one exact
+   // re-read if the value did not fit. Every string here is header-sized, so the
+   // probe almost always wins.
+   std::string REQUEST::Text_Get (uint16_t wMethod) const
+   {
+      std::string          sResult;
+      std::vector<uint8_t> aByte (256);
+      int64_t              nProbe = Text_Into (wMethod, aByte.data (), (int32_t) aByte.size ());
+
+      if (nProbe > 0)
+      {
+         size_t nSizeNeeded = (size_t) nProbe;
+         bool   bValid      = true;
+
+         if (nSizeNeeded > aByte.size ())
+         {
+            aByte.assign (nSizeNeeded, 0);
+
+            int64_t nAgain = Text_Into (wMethod, aByte.data (), (int32_t) aByte.size ());
+
+            if (nAgain > 0)
+            {
+               nSizeNeeded = (size_t) nAgain;
+            }
+            else
+            {
+               bValid = false;
+            }
+         }
+
+         if (bValid)
+         {
+            size_t nCount = (nSizeNeeded < aByte.size ()) ? nSizeNeeded : aByte.size ();
+
+            sResult = std::string (reinterpret_cast<const char*> (aByte.data ()), nCount);
+         }
+      }
+
+      return sResult;
+   }
+
+   std::string REQUEST::Status_Text  () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_STATUS_TEXT); }
+   std::string REQUEST::Url          () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_URL); }
+   std::string REQUEST::Header_All   () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_HEADER_ALL); }
+   std::string REQUEST::Content_Type () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_CONTENT_TYPE); }
+   std::string REQUEST::Error        () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_ERROR); }
+
+   std::string REQUEST::Header (const char* sName) const
+   {
+      std::string          sResult;
+      std::vector<uint8_t> aByte (256);
+      bool                 bValid = true;
+      int64_t              nProbe = 0;
+
+      {
+         PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_HEADER_GET);
+
+         Packet.Write_Qword (m_twRequestIx);
+         Packet.Write_Text  (sName);
+         Packet.Write_Bytes (aByte.data (), (int32_t) aByte.size ());
+
+         nProbe = Packet.Send ();
+      }
+
+      if (nProbe > 0)
+      {
+         size_t nSizeNeeded = (size_t) nProbe;
+
+         if (nSizeNeeded > aByte.size ())
+         {
+            aByte.assign (nSizeNeeded, 0);
+
+            PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_REQUEST_HEADER_GET);
+
+            Packet.Write_Qword (m_twRequestIx);
+            Packet.Write_Text  (sName);
+            Packet.Write_Bytes (aByte.data (), (int32_t) aByte.size ());
+
+            int64_t nAgain = Packet.Send ();
+
+            if (nAgain > 0)
+            {
+               nSizeNeeded = (size_t) nAgain;
+            }
+            else
+            {
+               bValid = false;
+            }
+         }
+
+         if (bValid)
+         {
+            size_t nCount = (nSizeNeeded < aByte.size ()) ? nSizeNeeded : aByte.size ();
+
+            sResult = std::string (reinterpret_cast<const char*> (aByte.data ()), nCount);
+         }
+      }
+
+      return sResult;
+   }
+
+   // Bodies are the one read that can be megabytes, so this asks for the size
+   // first (a zero-length buffer is a size query the host answers without
+   // writing) and then reads it exactly, rather than probing into a small buffer
+   // the way the header-sized strings above do.
+   std::vector<uint8_t> REQUEST::Body () const
+   {
+      std::vector<uint8_t> aResult;
+      int64_t              nNeeded = Text_Into (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_BODY, nullptr, 0);
+
+      if (nNeeded > 0)
+      {
+         aResult.assign ((size_t) nNeeded, 0);
+
+         int64_t nRead = Text_Into (kSNEEZE_ABI_METHOD_NETWORK_REQUEST_BODY, aResult.data (), (int32_t) aResult.size ());
+
+         // The body cannot grow between the two calls (the host snapshots it on
+         // completion), so a short read means the handle went away underneath us.
+         if (nRead <= 0)
+         {
+            aResult.clear ();
+         }
+         else if ((size_t) nRead < aResult.size ())
+         {
+            aResult.resize ((size_t) nRead);
+         }
+      }
+
+      return aResult;
+   }
+
+   std::string REQUEST::Text () const
+   {
+      std::vector<uint8_t> aBody = Body ();
+
+      return std::string (reinterpret_cast<const char*> (aBody.data ()), aBody.size ());
+   }
+
+   // ---------------------------------------------------------------------------
+   // SOCKET - one WebSocket connection. Same uniform packet shape as REQUEST: the
+   // handle, then whatever the method needs.
+   // ---------------------------------------------------------------------------
+
+   SOCKET::SOCKET () :
+      m_twSocketIx (0)
+   {
+   }
+
+   SOCKET::SOCKET (uint64_t twSocketIx) :
+      m_twSocketIx (twSocketIx)
+   {
+   }
+
+   uint64_t SOCKET::Index   () const { return m_twSocketIx; }
+   bool     SOCKET::IsValid () const { return m_twSocketIx != 0; }
+
+   int64_t SOCKET::Scalar (uint16_t wMethod) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twSocketIx);
+
+      return Packet.Send ();
+   }
+
+   int64_t SOCKET::Text_Into (uint16_t wMethod, uint8_t* aByte, int32_t nSize) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twSocketIx);
+      Packet.Write_Bytes (aByte, nSize);
+
+      return Packet.Send ();
+   }
+
+   std::string SOCKET::Text_Get (uint16_t wMethod) const
+   {
+      std::string          sResult;
+      std::vector<uint8_t> aByte (256);
+      int64_t              nProbe = Text_Into (wMethod, aByte.data (), (int32_t) aByte.size ());
+
+      if (nProbe > 0)
+      {
+         size_t nSizeNeeded = (size_t) nProbe;
+         bool   bValid      = true;
+
+         if (nSizeNeeded > aByte.size ())
+         {
+            aByte.assign (nSizeNeeded, 0);
+
+            int64_t nAgain = Text_Into (wMethod, aByte.data (), (int32_t) aByte.size ());
+
+            if (nAgain > 0)
+            {
+               nSizeNeeded = (size_t) nAgain;
+            }
+            else
+            {
+               bValid = false;
+            }
+         }
+
+         if (bValid)
+         {
+            size_t nCount = (nSizeNeeded < aByte.size ()) ? nSizeNeeded : aByte.size ();
+
+            sResult = std::string (reinterpret_cast<const char*> (aByte.data ()), nCount);
+         }
+      }
+
+      return sResult;
+   }
+
+   bool SOCKET::Issue (uint16_t wMethod, const uint8_t* aByte, int32_t nSize) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twSocketIx);
+      Packet.Write_Bytes (aByte, nSize);
+
+      return Packet.Send () != 0;
+   }
+
+   bool SOCKET::Send_Text (const char* sText) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_SOCKET_SEND_TEXT);
+
+      Packet.Write_Qword (m_twSocketIx);
+      Packet.Write_Text  (sText);
+
+      return Packet.Send () != 0;
+   }
+
+   bool SOCKET::Send_Bytes (const uint8_t* aByte, int32_t nSize) const
+   {
+      return Issue (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_SEND_BINARY, aByte, nSize);
+   }
+
+   // A message is only taken once it has somewhere to fit, so the size query
+   // first is not merely an optimization - it is what keeps a message that would
+   // not fit from being consumed and lost.
+   std::vector<uint8_t> SOCKET::Recv () const
+   {
+      std::vector<uint8_t> aResult;
+      int64_t              nNeeded = Text_Into (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_RECV, nullptr, 0);
+
+      if (nNeeded > 0)
+      {
+         aResult.assign ((size_t) nNeeded, 0);
+
+         int64_t nRead = Text_Into (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_RECV, aResult.data (), (int32_t) aResult.size ());
+
+         if (nRead <= 0)
+         {
+            aResult.clear ();
+         }
+         else if ((size_t) nRead < aResult.size ())
+         {
+            aResult.resize ((size_t) nRead);
+         }
+      }
+
+      return aResult;
+   }
+
+   std::string SOCKET::Recv_Text () const
+   {
+      std::vector<uint8_t> aData = Recv ();
+
+      return std::string (reinterpret_cast<const char*> (aData.data ()), aData.size ());
+   }
+
+   bool SOCKET::Close () const
+   {
+      return Close (1000, "");
+   }
+
+   bool SOCKET::Close (int32_t wCode, const char* sReason) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_SOCKET_CLOSE);
+
+      Packet.Write_Qword  (m_twSocketIx);
+      Packet.Write_Number (wCode);
+      Packet.Write_Text   (sReason);
+
+      return Packet.Send () != 0;
+   }
+
+   bool SOCKET::Free () const
+   {
+      return Scalar (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_FREE) != 0;
+   }
+
+   eSNEEZE_ABI_SOCKET_STATE SOCKET::State () const
+   {
+      return (eSNEEZE_ABI_SOCKET_STATE) Scalar (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_STATE);
+   }
+
+   int64_t SOCKET::Buffered () const { return Scalar (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_BUFFERED); }
+
+   std::string SOCKET::Url      () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_URL); }
+   std::string SOCKET::Protocol () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_PROTOCOL); }
+   std::string SOCKET::Error    () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_ERROR); }
 }

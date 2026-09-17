@@ -437,12 +437,12 @@ framing and moves only on a breaking packet-format change. See
 [Versioning](#versioning).
 
 ```cpp
-const char* SNEEZE::getSDKVersion ();    // "0.1.0" - a literal, never free it
+const char* SNEEZE::getSDKVersion ();    // "0.2.0" - a literal, never free it
 
 #define SNEEZE_SDK_VERSION_MAJOR   0
 #define SNEEZE_SDK_VERSION_MINOR   1
 #define SNEEZE_SDK_VERSION_PATCH   0
-#define SNEEZE_SDK_VERSION_STRING  "0.1.0"
+#define SNEEZE_SDK_VERSION_STRING  "0.2.0"
 ```
 
 ### INSTANCE
@@ -463,6 +463,12 @@ public:
    virtual void Close    (HOST* pHost);
    virtual void Shutdown ();
    virtual void Timer    (HOST* pHost, uint64_t twTimerIx, uint64_t qwParam);
+   virtual void Request  (HOST* pHost, REQUEST pRequest, bool bSuccess);
+
+   virtual void Socket_Opened   (HOST* pHost, SOCKET pSocket);
+   virtual void Socket_Received (HOST* pHost, SOCKET pSocket, bool bBinary, int64_t nSize);
+   virtual void Socket_Failed   (HOST* pHost, SOCKET pSocket);
+   virtual void Socket_Closed   (HOST* pHost, SOCKET pSocket, int32_t wCode, bool bClean);
 };
 ```
 
@@ -484,6 +490,7 @@ SERVICES    Services    () const;
 CHRONO      Chrono      () const;
 PERFORMANCE Performance () const;
 TIMER       Timer       () const;
+NETWORK     Network     () const;
 
 LOCATION                   Location  () const;
 const RESOURCE&            Resource  () const;
@@ -715,6 +722,141 @@ uint64_t Interval (int32_t nValue, eSNEEZE_ABI_TIMER_UNIT eUnit, uint64_t qwPara
 bool     Clear    (uint64_t twTimerIx) const;
 ```
 
+### NETWORK
+
+See SneezeSDK `docs/api/NETWORK.md`. Opens one HTTP exchange as a `REQUEST`. The
+URL is resolved host-side against the fabric's own URL, so `"api/state"` means
+the fabric's folder. The `_Ex` form pins the response to a subresource-integrity
+hash (`"sha256-<hex>"`). Check `REQUEST::IsValid` - an invalid handle means the
+host refused the open.
+
+It also opens one WebSocket connection as a `SOCKET`. A socket URL is **not**
+resolved - it must be an absolute `ws://` or `wss://` URL, the rule the browser's
+`WebSocket` constructor applies. The `_Ex` form offers subprotocols,
+comma-separated in order of preference.
+
+```cpp
+REQUEST Request_Open    (eSNEEZE_ABI_REQUEST_VERB eVerb, const char* sUrl) const;
+REQUEST Request_Open_Ex (eSNEEZE_ABI_REQUEST_VERB eVerb, const char* sUrl, const char* sIntegrity) const;
+
+SOCKET  Socket_Open     (const char* sUrl) const;
+SOCKET  Socket_Open_Ex  (const char* sUrl, const char* sProtocol) const;
+```
+
+### REQUEST
+
+See SneezeSDK `docs/api/REQUEST.md`. An `XMLHttpRequest` analog: configure, send,
+then read the answer from `INSTANCE::Request`. Configuration must precede the
+send, the send happens once per handle, and `Close` is the mirror of
+`Request_Open` - the guest owns the handle, so an unclosed request keeps its
+response buffered host-side for the fabric's life.
+
+`bSuccess` on the callback is **not** the HTTP status: a 404 arrives with
+`bSuccess` true and `Status () == 404`. Only a transport failure (DNS,
+connection, timeout, failed integrity check, oversized body) sets it false, and
+then `Error ()` says why. A `GET` is cached; every other verb is not.
+
+```cpp
+uint64_t Index   () const;
+bool     IsValid () const;
+
+bool Header_Set  (const char* sName, const char* sValue) const;
+bool Timeout_Set (int32_t nMilli) const;
+
+bool Send       () const;
+bool Send_Text  (const char* sText) const;
+bool Send_Bytes (const uint8_t* aByte, int32_t nSize) const;
+
+bool Abort () const;
+bool Close () const;
+
+eSNEEZE_ABI_REQUEST_STATE State        () const;
+int32_t                   Status       () const;
+std::string               Status_Text  () const;
+std::string               Url          () const;
+std::string               Header       (const char* sName) const;
+std::string               Header_All   () const;
+std::vector<uint8_t>      Body         () const;
+std::string               Text         () const;
+int64_t                   Size         () const;
+std::string               Content_Type () const;
+std::string               Error        () const;
+bool                      IsCached     () const;
+```
+
+```cpp
+void Open (SNEEZE::HOST* pHost) override
+{
+   SNEEZE::REQUEST pRequest = pHost->Network ().Request_Open (SNEEZE::kSNEEZE_ABI_REQUEST_VERB_GET, "api/state");
+
+   pRequest.Send ();
+}
+
+void Request (SNEEZE::HOST* pHost, SNEEZE::REQUEST pRequest, bool bSuccess) override
+{
+   if (bSuccess  &&  pRequest.Status () == 200) pHost->Console ().Log (pRequest.Text ().c_str ());
+
+   pRequest.Close ();
+}
+```
+
+### SOCKET
+
+See SneezeSDK `docs/api/SOCKET.md`. A `WebSocket` analog, driven by four
+callbacks rather than one. Three things differ from a request. You cannot send
+until `INSTANCE::Socket_Opened` fires. Every `INSTANCE::Socket_Received` owes a
+`Recv` - the callback says a message is waiting and how big it is, not what it
+holds, and a message you never take stays queued until the bounded queue overflows
+(after which messages are dropped and `Error ()` says so). And two calls end a
+socket: `Close` ends the connection and leaves the handle readable, while `Free`
+is the mirror of `Socket_Open` and retires the handle.
+
+`INSTANCE::Socket_Failed` is always followed by `INSTANCE::Socket_Closed` with
+code 1006, because a failure means no closing handshake happened.
+
+```cpp
+uint64_t Index   () const;
+bool     IsValid () const;
+
+bool Send_Text  (const char* sText) const;
+bool Send_Bytes (const uint8_t* aByte, int32_t nSize) const;
+
+std::vector<uint8_t> Recv      () const;
+std::string          Recv_Text () const;
+
+bool Close () const;
+bool Close (int32_t wCode, const char* sReason) const;
+bool Free  () const;
+
+eSNEEZE_ABI_SOCKET_STATE State    () const;
+int64_t                  Buffered () const;
+std::string              Url      () const;
+std::string              Protocol () const;
+std::string              Error    () const;
+```
+
+```cpp
+void Open (SNEEZE::HOST* pHost) override
+{
+   pHost->Network ().Socket_Open ("wss://example.com/chat");
+}
+
+void Socket_Opened (SNEEZE::HOST* pHost, SNEEZE::SOCKET pSocket) override
+{
+   pSocket.Send_Text ("{\"join\":\"lobby\"}");
+}
+
+void Socket_Received (SNEEZE::HOST* pHost, SNEEZE::SOCKET pSocket, bool bBinary, int64_t nSize) override
+{
+   pHost->Console ().Log (pSocket.Recv_Text ().c_str ());
+}
+
+void Socket_Closed (SNEEZE::HOST* pHost, SNEEZE::SOCKET pSocket, int32_t wCode, bool bClean) override
+{
+   pSocket.Free ();
+}
+```
+
 ### Snapshot views
 
 See SneezeSDK `docs/api/SNAPSHOT.md`. Parsed once, privately, before
@@ -811,7 +953,7 @@ class MY_MODULE : public SNEEZE::INSTANCE
 public:
    void Open (SNEEZE::HOST* pHost) override
    {
-      pHost->Console ().Log (SNEEZE::getSDKVersion ());   // "0.1.0"
+      pHost->Console ().Log (SNEEZE::getSDKVersion ());   // "0.2.0"
 
 #if SNEEZE_SDK_VERSION_MAJOR >= 1
       // compile-time branch on the SDK release

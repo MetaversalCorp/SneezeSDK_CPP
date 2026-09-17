@@ -86,6 +86,41 @@ namespace SNEEZE
       (void) qwParam;
    }
 
+   void INSTANCE::Request (HOST* pHost, REQUEST pRequest, bool bSuccess)
+   {
+      (void) pHost;
+      (void) pRequest;
+      (void) bSuccess;
+   }
+
+   void INSTANCE::Socket_Opened (HOST* pHost, SOCKET pSocket)
+   {
+      (void) pHost;
+      (void) pSocket;
+   }
+
+   void INSTANCE::Socket_Received (HOST* pHost, SOCKET pSocket, bool bBinary, int64_t nSize)
+   {
+      (void) pHost;
+      (void) pSocket;
+      (void) bBinary;
+      (void) nSize;
+   }
+
+   void INSTANCE::Socket_Failed (HOST* pHost, SOCKET pSocket)
+   {
+      (void) pHost;
+      (void) pSocket;
+   }
+
+   void INSTANCE::Socket_Closed (HOST* pHost, SOCKET pSocket, int32_t wCode, bool bClean)
+   {
+      (void) pHost;
+      (void) pSocket;
+      (void) wCode;
+      (void) bClean;
+   }
+
    void Instance_Set (INSTANCE* pInstance)
    {
       g_pInstance = pInstance;
@@ -199,7 +234,8 @@ namespace SNEEZE
    // Decode a host -> guest Notify packet and dispatch to the matching INSTANCE
    // hook, so a module only ever sees a typed event. Unknown events are inert
    // (forward-compatible: a new host event an old module has no hook for is
-   // silently dropped). Today the one event is TIMER_FIRED.
+   // silently dropped). An event naming a fabric this module is not currently
+   // serving is dropped too, so a hook never receives a null HOST.
    int64_t Notify (int32_t nOffset, int32_t nSize)
    {
       Runtime_Init ();
@@ -218,7 +254,46 @@ namespace SNEEZE
             uint64_t       twTimerIx  = Read_Le64 (aPayload +  8);
             uint64_t       qwParam    = Read_Le64 (aPayload + 16);
 
-            Instance_Get ()->Timer (Host_Find (twFabricIx), twTimerIx, qwParam);
+            HOST* pHost = Host_Find (twFabricIx);
+
+            if (pHost != nullptr)
+               Instance_Get ()->Timer (pHost, twTimerIx, qwParam);
+         }
+         else if (wType == kSNEEZE_ABI_TYPE_NETWORK  &&  wMethod == kSNEEZE_ABI_METHOD_NETWORK_REQUEST_COMPLETED  &&  nSize >= 8 + 32)
+         {
+            const uint8_t* aPayload    = aByte + 8;
+            uint64_t       twFabricIx  = Read_Le64 (aPayload +  0);
+            uint64_t       twRequestIx = Read_Le64 (aPayload +  8);
+            uint64_t       bSuccess    = Read_Le64 (aPayload + 16);
+
+            HOST* pHost = Host_Find (twFabricIx);
+
+            if (pHost != nullptr)
+               Instance_Get ()->Request (pHost, REQUEST (twRequestIx), bSuccess != 0);
+         }
+         else if (wType == kSNEEZE_ABI_TYPE_NETWORK  &&  nSize >= 8 + 32)
+         {
+            const uint8_t* aPayload   = aByte + 8;
+            uint64_t       twFabricIx = Read_Le64 (aPayload +  0);
+            uint64_t       twSocketIx = Read_Le64 (aPayload +  8);
+            uint64_t       qwA        = Read_Le64 (aPayload + 16);
+            uint64_t       qwB        = Read_Le64 (aPayload + 24);
+
+            HOST* pHost = Host_Find (twFabricIx);
+
+            if (pHost != nullptr)
+            {
+               SOCKET Socket (twSocketIx);
+
+               switch (wMethod)
+               {
+                  case kSNEEZE_ABI_METHOD_NETWORK_SOCKET_OPENED:   Instance_Get ()->Socket_Opened   (pHost, Socket); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_SOCKET_RECEIVED: Instance_Get ()->Socket_Received (pHost, Socket, qwA != 0, (int64_t) qwB); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_SOCKET_FAILED:   Instance_Get ()->Socket_Failed   (pHost, Socket); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_SOCKET_CLOSED:   Instance_Get ()->Socket_Closed   (pHost, Socket, (int32_t) qwA, qwB != 0); break;
+                  default: break;
+               }
+            }
          }
       }
 

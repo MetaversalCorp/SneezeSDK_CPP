@@ -22,8 +22,8 @@
 //
 // The object model is rooted at a HOST. The engine hands your INSTANCE::Open a
 // HOST* (persistent for that fabric's lifetime); from it you reach CONSOLE,
-// STORAGE, DATA, SERVICES, FABRIC (the node-tree API), and the immutable
-// Open snapshot views. Nodes are mutated through NODE. Builders are
+// STORAGE, DATA, SERVICES, NETWORK, FABRIC (the node-tree API), and the
+// immutable Open snapshot views. Nodes are mutated through NODE. Builders are
 // SNEEZE_ABI_MAPOBJECT values filled then handed to FABRIC.
 //
 // You implement the lifecycle by subclassing INSTANCE and placing
@@ -73,6 +73,9 @@ namespace SNEEZE
    class CHRONO;
    class PERFORMANCE;
    class TIMER;
+   class NETWORK;
+   class REQUEST;
+   class SOCKET;
    class MOMENT;
    class LOCATION;
    class RESOURCE;
@@ -124,6 +127,23 @@ namespace SNEEZE
       // A timer armed via HOST::Timer fired. twTimerIx is the id Set/Interval
       // returned; qwParam is the cookie passed when arming. Default: ignore.
       virtual void Timer (HOST* pHost, uint64_t twTimerIx, uint64_t qwParam);
+
+      // A request sent via REQUEST::Send finished. bSuccess distinguishes a
+      // completed exchange from a transport failure - it is NOT the HTTP status,
+      // so a 404 arrives with bSuccess true and Status () == 404. Read the
+      // response through pRequest, then Close it (the guest owns the handle).
+      // Default: ignore, which leaks the handle, so override it if you send.
+      virtual void Request (HOST* pHost, REQUEST pRequest, bool bSuccess);
+
+      // The four socket events, mirroring the browser's onopen / onmessage /
+      // onerror / onclose. Socket_Received says a message is waiting and how big
+      // it is; take it with SOCKET::Recv. Socket_Failed is always followed by
+      // Socket_Closed with wCode 1006, because a failure means no closing
+      // handshake happened. Defaults: ignore.
+      virtual void Socket_Opened   (HOST* pHost, SOCKET pSocket);
+      virtual void Socket_Received (HOST* pHost, SOCKET pSocket, bool bBinary, int64_t nSize);
+      virtual void Socket_Failed   (HOST* pHost, SOCKET pSocket);
+      virtual void Socket_Closed   (HOST* pHost, SOCKET pSocket, int32_t wCode, bool bClean);
    };
 
    // ---------------------------------------------------------------------------
@@ -499,6 +519,174 @@ namespace SNEEZE
    };
 
    // ---------------------------------------------------------------------------
+   // REQUEST - one HTTP exchange, shaped like the browser's XMLHttpRequest. Open
+   // one from HOST::Network (), configure it, Send it, and read the answer when
+   // INSTANCE::Request fires. A REQUEST is a thin copyable handle, so passing it
+   // around costs nothing and every copy names the same exchange.
+   //
+   //    SNEEZE::REQUEST pRequest = pHost->Network ().Request_Open (SNEEZE::kSNEEZE_ABI_REQUEST_VERB_GET, "api/state");
+   //    pRequest.Send ();
+   //    ...
+   //    void Request (SNEEZE::HOST* pHost, SNEEZE::REQUEST pRequest, bool bSuccess) override
+   //    {
+   //       if (bSuccess  &&  pRequest.Status () == 200) pHost->Console ().Log (pRequest.Text ().c_str ());
+   //       pRequest.Close ();
+   //    }
+   //
+   // Lifetime is the guest's: Close is the mirror of Request_Open and must be
+   // called, or the host keeps the response buffered for the fabric's life. A GET
+   // is cached like any other engine fetch; every other verb bypasses the cache.
+   // ---------------------------------------------------------------------------
+
+   class REQUEST
+   {
+   public:
+      REQUEST ();
+      explicit REQUEST (uint64_t twRequestIx);
+
+      uint64_t Index   () const;
+      bool     IsValid () const;
+
+      // Configuration, all of it before Send.
+      bool Header_Set  (const char* sName, const char* sValue) const;
+      bool Timeout_Set (int32_t nMilli) const;
+
+      // Issue it - once per REQUEST. A body is meaningless on a GET or HEAD.
+      bool Send       () const;
+      bool Send_Text  (const char* sText) const;
+      bool Send_Bytes (const uint8_t* aByte, int32_t nSize) const;
+
+      // Abort stops delivery to this module but leaves the handle alive to be
+      // read and Closed; Close releases it and discards the response.
+      bool Abort () const;
+      bool Close () const;
+
+      // The answer. Meaningful once INSTANCE::Request has fired; before that
+      // State () reports IDLE or SENDING and the rest read empty or zero.
+      eSNEEZE_ABI_REQUEST_STATE State        () const;
+      int32_t                   Status       () const;   // HTTP status, 0 if it never answered
+      std::string               Status_Text  () const;   // reason phrase for Status ()
+      std::string               Url          () const;   // final URL, after redirects
+      std::string               Header       (const char* sName) const;   // "" if absent
+      std::string               Header_All   () const;   // CRLF-separated "Name: value" lines
+      std::vector<uint8_t>      Body         () const;
+      std::string               Text         () const;   // Body as text (XHR responseText)
+      int64_t                   Size         () const;
+      std::string               Content_Type () const;
+      std::string               Error        () const;   // transport error, "" on success
+      bool                      IsCached     () const;
+
+   private:
+      int64_t     Scalar    (uint16_t wMethod) const;
+      int64_t     Text_Into (uint16_t wMethod, uint8_t* aByte, int32_t nSize) const;
+      std::string Text_Get  (uint16_t wMethod) const;
+      bool        Issue     (const uint8_t* aByte, int32_t nSize) const;
+
+      uint64_t m_twRequestIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // SOCKET - one WebSocket connection, shaped like the browser's. Open one from
+   // HOST::Network (), then let the four INSTANCE hooks drive it: Socket_Opened,
+   // Socket_Received, Socket_Failed, Socket_Closed. Like REQUEST it is a thin
+   // copyable handle, so every copy names the same connection.
+   //
+   //    SNEEZE::SOCKET pSocket = pHost->Network ().Socket_Open ("wss://example.com/chat");
+   //    ...
+   //    void Socket_Opened (SNEEZE::HOST* pHost, SNEEZE::SOCKET pSocket) override
+   //    {
+   //       pSocket.Send_Text ("hello");
+   //    }
+   //
+   //    void Socket_Received (SNEEZE::HOST* pHost, SNEEZE::SOCKET pSocket, bool bBinary, int64_t nSize) override
+   //    {
+   //       pHost->Console ().Log (pSocket.Recv_Text ().c_str ());
+   //    }
+   //
+   // Two calls end a socket, and they are not the same one. Close runs the
+   // closing handshake and leaves the handle readable, so a guest can still ask
+   // what the close code was. Free is the mirror of Socket_Open and must be
+   // called, or the host holds the connection for the fabric's life.
+   //
+   // Every Socket_Received must be followed by a Recv: a message stays queued
+   // until it is taken, and a guest that stops taking them eventually overflows
+   // the queue, after which messages are dropped and Error () says so.
+   // ---------------------------------------------------------------------------
+
+   class SOCKET
+   {
+   public:
+      SOCKET ();
+      explicit SOCKET (uint64_t twSocketIx);
+
+      uint64_t Index   () const;
+      bool     IsValid () const;
+
+      // Sending. Both refuse anything but an OPEN socket.
+      bool Send_Text  (const char* sText) const;
+      bool Send_Bytes (const uint8_t* aByte, int32_t nSize) const;
+
+      // Taking the head of the receive queue, as text or as bytes. Empty when
+      // nothing is waiting.
+      std::vector<uint8_t> Recv      () const;
+      std::string          Recv_Text () const;
+
+      // Ending it. Close is the handshake (1000 is a normal closure, and the
+      // protocol caps the reason at 123 bytes); Free retires the handle.
+      bool Close () const;
+      bool Close (int32_t wCode, const char* sReason) const;
+      bool Free  () const;
+
+      // State. Url is known immediately; Protocol is empty until the socket
+      // opens, and stays empty if no subprotocol was negotiated.
+      eSNEEZE_ABI_SOCKET_STATE State    () const;
+      int64_t                  Buffered () const;   // bytes queued but not yet sent
+      std::string              Url      () const;
+      std::string              Protocol () const;
+      std::string              Error    () const;   // "" unless something failed
+
+   private:
+      int64_t     Scalar    (uint16_t wMethod) const;
+      int64_t     Text_Into (uint16_t wMethod, uint8_t* aByte, int32_t nSize) const;
+      std::string Text_Get  (uint16_t wMethod) const;
+      bool        Issue     (uint16_t wMethod, const uint8_t* aByte, int32_t nSize) const;
+
+      uint64_t m_twSocketIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // NETWORK - the fabric's window onto the network: HTTP through REQUEST, and
+   // WebSockets through SOCKET. Reached through HOST::Network ().
+   //
+   // A request URL is resolved against the fabric's own URL, exactly like a
+   // node's resource or a module reference, so "api/state" means the fabric's
+   // folder and "/api/state" means the host root. Request_Open_Ex additionally
+   // pins the response to a subresource-integrity hash ("sha256-<hex>"), which
+   // fails the request if the bytes do not match.
+   //
+   // A socket URL is not resolved: it must be an absolute ws:// or wss:// URL,
+   // the same rule the browser's WebSocket constructor applies. Socket_Open_Ex
+   // offers subprotocols, comma-separated in order of preference.
+   // ---------------------------------------------------------------------------
+
+   class NETWORK
+   {
+   public:
+      REQUEST Request_Open    (eSNEEZE_ABI_REQUEST_VERB eVerb, const char* sUrl) const;
+      REQUEST Request_Open_Ex (eSNEEZE_ABI_REQUEST_VERB eVerb, const char* sUrl, const char* sIntegrity) const;
+
+      SOCKET  Socket_Open     (const char* sUrl) const;
+      SOCKET  Socket_Open_Ex  (const char* sUrl, const char* sProtocol) const;
+
+   private:
+      friend class HOST;
+
+      explicit NETWORK (uint64_t twFabricIx);
+
+      uint64_t m_twFabricIx;
+   };
+
+   // ---------------------------------------------------------------------------
    // Snapshot views - immutable Open snapshot, parsed once before Open runs.
    // String getters return pointers valid until the next Open (never NULL;
    // missing fields yield ""). DisplayName / DisplayOrganization / Origin return
@@ -658,6 +846,7 @@ namespace SNEEZE
       CHRONO      Chrono      () const;
       PERFORMANCE Performance () const;
       TIMER       Timer       () const;
+      NETWORK     Network     () const;
 
       LOCATION                 Location  () const;
       const RESOURCE&          Resource  () const;
