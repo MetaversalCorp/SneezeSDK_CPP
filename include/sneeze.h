@@ -76,6 +76,7 @@ namespace SNEEZE
    class NETWORK;
    class REQUEST;
    class SOCKET;
+   class IO;
    class MOMENT;
    class LOCATION;
    class RESOURCE;
@@ -144,6 +145,12 @@ namespace SNEEZE
       virtual void Socket_Received (HOST* pHost, SOCKET pSocket, bool bBinary, int64_t nSize);
       virtual void Socket_Failed   (HOST* pHost, SOCKET pSocket);
       virtual void Socket_Closed   (HOST* pHost, SOCKET pSocket, int32_t wCode, bool bClean);
+
+      virtual void Io_Opened   (HOST* pHost, IO pIo);
+      virtual void Io_Received (HOST* pHost, IO pIo, bool bBinary, int64_t nSize);
+      virtual void Io_Failed   (HOST* pHost, IO pIo);
+      virtual void Io_Closed   (HOST* pHost, IO pIo, int32_t wCode, bool bClean);
+      virtual void Io_Acked    (HOST* pHost, IO pIo, uint64_t qwParam, int64_t nSize);
    };
 
    // ---------------------------------------------------------------------------
@@ -655,8 +662,54 @@ namespace SNEEZE
    };
 
    // ---------------------------------------------------------------------------
-   // NETWORK - the fabric's window onto the network: HTTP through REQUEST, and
-   // WebSockets through SOCKET. Reached through HOST::Network ().
+   // IO - one Socket.IO connection. The host runs official socket.io-client.
+   // Emit is fire-and-forget; Emit_Ex requests an ack and echoes qwParam on
+   // Io_Acked. Recv_Event then Recv drain the event queue; Recv_Ack drains the
+   // ack queue. Close disconnects; Free retires the handle.
+   // ---------------------------------------------------------------------------
+
+   class IO
+   {
+   public:
+      IO ();
+      explicit IO (uint64_t twIoIx);
+
+      uint64_t Index   () const;
+      bool     IsValid () const;
+
+      bool Emit_Text     (const char* sEvent, const char* sText) const;
+      bool Emit_Bytes    (const char* sEvent, const uint8_t* aByte, int32_t nSize) const;
+      bool Emit_Text_Ex  (const char* sEvent, const char* sText, uint64_t qwParam) const;
+      bool Emit_Bytes_Ex (const char* sEvent, const uint8_t* aByte, int32_t nSize, uint64_t qwParam) const;
+
+      std::string          Recv_Event    () const;
+      std::vector<uint8_t> Recv          () const;
+      std::string          Recv_Text     () const;
+      std::vector<uint8_t> Recv_Ack      () const;
+      std::string          Recv_Ack_Text () const;
+
+      bool Close () const;
+      bool Free  () const;
+
+      eSNEEZE_ABI_IO_STATE State    () const;
+      int64_t              Buffered () const;
+      std::string          Url      () const;
+      std::string          Error    () const;
+
+   private:
+      int64_t     Scalar    (uint16_t wMethod) const;
+      int64_t     Text_Into (uint16_t wMethod, uint8_t* aByte, int32_t nSize) const;
+      std::string Text_Get  (uint16_t wMethod) const;
+      bool        Issue     (uint16_t wMethod, const char* sEvent, const uint8_t* aByte, int32_t nSize, bool bAck, uint64_t qwParam) const;
+      std::vector<uint8_t> Pop (uint16_t wMethod) const;
+
+      uint64_t m_twIoIx;
+   };
+
+   // ---------------------------------------------------------------------------
+   // NETWORK - the fabric's window onto the network: HTTP through REQUEST,
+   // WebSockets through SOCKET, and Socket.IO through IO. Reached through
+   // HOST::Network ().
    //
    // A request URL is resolved against the fabric's own URL, exactly like a
    // node's resource or a module reference, so "api/state" means the fabric's
@@ -677,6 +730,8 @@ namespace SNEEZE
 
       SOCKET  Socket_Open     (const char* sUrl) const;
       SOCKET  Socket_Open_Ex  (const char* sUrl, const char* sProtocol) const;
+
+      IO      Io_Open         (const char* sUrl) const;
 
    private:
       friend class HOST;

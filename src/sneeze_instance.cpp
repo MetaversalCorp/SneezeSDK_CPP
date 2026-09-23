@@ -121,6 +121,42 @@ namespace SNEEZE
       (void) bClean;
    }
 
+   void INSTANCE::Io_Opened (HOST* pHost, IO pIo)
+   {
+      (void) pHost;
+      (void) pIo;
+   }
+
+   void INSTANCE::Io_Received (HOST* pHost, IO pIo, bool bBinary, int64_t nSize)
+   {
+      (void) pHost;
+      (void) pIo;
+      (void) bBinary;
+      (void) nSize;
+   }
+
+   void INSTANCE::Io_Failed (HOST* pHost, IO pIo)
+   {
+      (void) pHost;
+      (void) pIo;
+   }
+
+   void INSTANCE::Io_Closed (HOST* pHost, IO pIo, int32_t wCode, bool bClean)
+   {
+      (void) pHost;
+      (void) pIo;
+      (void) wCode;
+      (void) bClean;
+   }
+
+   void INSTANCE::Io_Acked (HOST* pHost, IO pIo, uint64_t qwParam, int64_t nSize)
+   {
+      (void) pHost;
+      (void) pIo;
+      (void) qwParam;
+      (void) nSize;
+   }
+
    void Instance_Set (INSTANCE* pInstance)
    {
       g_pInstance = pInstance;
@@ -291,6 +327,11 @@ namespace SNEEZE
                   case kSNEEZE_ABI_METHOD_NETWORK_SOCKET_RECEIVED: Instance_Get ()->Socket_Received (pHost, Socket, qwA != 0, (int64_t) qwB); break;
                   case kSNEEZE_ABI_METHOD_NETWORK_SOCKET_FAILED:   Instance_Get ()->Socket_Failed   (pHost, Socket); break;
                   case kSNEEZE_ABI_METHOD_NETWORK_SOCKET_CLOSED:   Instance_Get ()->Socket_Closed   (pHost, Socket, (int32_t) qwA, qwB != 0); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_IO_OPENED:       Instance_Get ()->Io_Opened       (pHost, IO (twSocketIx)); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_IO_RECEIVED:     Instance_Get ()->Io_Received     (pHost, IO (twSocketIx), qwA != 0, (int64_t) qwB); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_IO_FAILED:       Instance_Get ()->Io_Failed       (pHost, IO (twSocketIx)); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_IO_CLOSED:       Instance_Get ()->Io_Closed       (pHost, IO (twSocketIx), (int32_t) qwA, qwB != 0); break;
+                  case kSNEEZE_ABI_METHOD_NETWORK_IO_ACKED:        Instance_Get ()->Io_Acked        (pHost, IO (twSocketIx), qwA, (int64_t) qwB); break;
                   default: break;
                }
             }

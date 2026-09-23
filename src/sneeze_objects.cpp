@@ -677,6 +677,16 @@ namespace SNEEZE
       return SOCKET ((uint64_t) Packet.Send ());
    }
 
+   IO NETWORK::Io_Open (const char* sUrl) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, kSNEEZE_ABI_METHOD_NETWORK_IO_OPEN);
+
+      Packet.Write_Qword (m_twFabricIx);
+      Packet.Write_Text  (sUrl);
+
+      return IO ((uint64_t) Packet.Send ());
+   }
+
    // ---------------------------------------------------------------------------
    // REQUEST - one HTTP exchange. Every method past OPEN is addressed by the
    // request handle alone, so the packets are uniform: the handle, then whatever
@@ -1097,4 +1107,166 @@ namespace SNEEZE
    std::string SOCKET::Url      () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_URL); }
    std::string SOCKET::Protocol () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_PROTOCOL); }
    std::string SOCKET::Error    () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_SOCKET_ERROR); }
+
+   // ---------------------------------------------------------------------------
+   // IO - one Socket.IO connection.
+   // ---------------------------------------------------------------------------
+
+   IO::IO () :
+      m_twIoIx (0)
+   {
+   }
+
+   IO::IO (uint64_t twIoIx) :
+      m_twIoIx (twIoIx)
+   {
+   }
+
+   uint64_t IO::Index   () const { return m_twIoIx; }
+   bool     IO::IsValid () const { return m_twIoIx != 0; }
+
+   int64_t IO::Scalar (uint16_t wMethod) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twIoIx);
+
+      return Packet.Send ();
+   }
+
+   int64_t IO::Text_Into (uint16_t wMethod, uint8_t* aByte, int32_t nSize) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twIoIx);
+      Packet.Write_Bytes (aByte, nSize);
+
+      return Packet.Send ();
+   }
+
+   std::string IO::Text_Get (uint16_t wMethod) const
+   {
+      std::string          sResult;
+      std::vector<uint8_t> aByte (256);
+      int64_t              nProbe = Text_Into (wMethod, aByte.data (), (int32_t) aByte.size ());
+
+      if (nProbe > 0)
+      {
+         size_t nSizeNeeded = (size_t) nProbe;
+         bool   bValid      = true;
+
+         if (nSizeNeeded > aByte.size ())
+         {
+            aByte.assign (nSizeNeeded, 0);
+
+            int64_t nAgain = Text_Into (wMethod, aByte.data (), (int32_t) aByte.size ());
+
+            if (nAgain > 0)
+            {
+               nSizeNeeded = (size_t) nAgain;
+            }
+            else
+            {
+               bValid = false;
+            }
+         }
+
+         if (bValid)
+         {
+            size_t nCount = (nSizeNeeded < aByte.size ()) ? nSizeNeeded : aByte.size ();
+
+            sResult = std::string (reinterpret_cast<const char*> (aByte.data ()), nCount);
+         }
+      }
+
+      return sResult;
+   }
+
+   bool IO::Issue (uint16_t wMethod, const char* sEvent, const uint8_t* aByte, int32_t nSize, bool bAck, uint64_t qwParam) const
+   {
+      PACKET Packet (kSNEEZE_ABI_TYPE_NETWORK, wMethod);
+
+      Packet.Write_Qword (m_twIoIx);
+      Packet.Write_Text  (sEvent);
+      Packet.Write_Bytes (aByte, nSize);
+
+      if (bAck)
+      {
+         Packet.Write_Qword (qwParam);
+      }
+
+      return Packet.Send () != 0;
+   }
+
+   std::vector<uint8_t> IO::Pop (uint16_t wMethod) const
+   {
+      std::vector<uint8_t> aResult;
+      int64_t              nNeeded = Text_Into (wMethod, nullptr, 0);
+
+      if (nNeeded > 0)
+      {
+         aResult.assign ((size_t) nNeeded, 0);
+
+         int64_t nRead = Text_Into (wMethod, aResult.data (), (int32_t) aResult.size ());
+
+         if (nRead <= 0)
+         {
+            aResult.clear ();
+         }
+         else if ((size_t) nRead < aResult.size ())
+         {
+            aResult.resize ((size_t) nRead);
+         }
+      }
+
+      return aResult;
+   }
+
+   bool IO::Emit_Text (const char* sEvent, const char* sText) const
+   {
+      int32_t nSize = 0;
+
+      while (sText != nullptr  &&  sText[nSize] != '\0')
+      {
+         ++nSize;
+      }
+
+      return Issue (kSNEEZE_ABI_METHOD_NETWORK_IO_EMIT_TEXT, sEvent, reinterpret_cast<const uint8_t*> (sText), nSize, false, 0);
+   }
+
+   bool IO::Emit_Bytes (const char* sEvent, const uint8_t* aByte, int32_t nSize) const
+   {
+      return Issue (kSNEEZE_ABI_METHOD_NETWORK_IO_EMIT_BINARY, sEvent, aByte, nSize, false, 0);
+   }
+
+   bool IO::Emit_Text_Ex (const char* sEvent, const char* sText, uint64_t qwParam) const
+   {
+      int32_t nSize = 0;
+
+      while (sText != nullptr  &&  sText[nSize] != '\0')
+      {
+         ++nSize;
+      }
+
+      return Issue (kSNEEZE_ABI_METHOD_NETWORK_IO_EMIT_TEXT_EX, sEvent, reinterpret_cast<const uint8_t*> (sText), nSize, true, qwParam);
+   }
+
+   bool IO::Emit_Bytes_Ex (const char* sEvent, const uint8_t* aByte, int32_t nSize, uint64_t qwParam) const
+   {
+      return Issue (kSNEEZE_ABI_METHOD_NETWORK_IO_EMIT_BINARY_EX, sEvent, aByte, nSize, true, qwParam);
+   }
+
+   std::string          IO::Recv_Event    () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_IO_RECV_EVENT); }
+   std::vector<uint8_t> IO::Recv          () const { return Pop (kSNEEZE_ABI_METHOD_NETWORK_IO_RECV); }
+   std::string          IO::Recv_Text     () const { std::vector<uint8_t> aData = Recv (); return std::string (reinterpret_cast<const char*> (aData.data ()), aData.size ()); }
+   std::vector<uint8_t> IO::Recv_Ack      () const { return Pop (kSNEEZE_ABI_METHOD_NETWORK_IO_RECV_ACK); }
+   std::string          IO::Recv_Ack_Text () const { std::vector<uint8_t> aData = Recv_Ack (); return std::string (reinterpret_cast<const char*> (aData.data ()), aData.size ()); }
+
+   bool IO::Close () const { return Scalar (kSNEEZE_ABI_METHOD_NETWORK_IO_CLOSE) != 0; }
+   bool IO::Free  () const { return Scalar (kSNEEZE_ABI_METHOD_NETWORK_IO_FREE) != 0; }
+
+   eSNEEZE_ABI_IO_STATE IO::State    () const { return (eSNEEZE_ABI_IO_STATE) Scalar (kSNEEZE_ABI_METHOD_NETWORK_IO_STATE); }
+   int64_t              IO::Buffered () const { return Scalar (kSNEEZE_ABI_METHOD_NETWORK_IO_BUFFERED); }
+   std::string          IO::Url      () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_IO_URL); }
+   std::string          IO::Error    () const { return Text_Get (kSNEEZE_ABI_METHOD_NETWORK_IO_ERROR); }
 }
