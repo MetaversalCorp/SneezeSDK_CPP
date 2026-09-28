@@ -157,6 +157,14 @@ namespace SNEEZE
       (void) nSize;
    }
 
+#ifdef TEMPORARY_DIGIT_KEYS
+   void INSTANCE::Key (HOST* pHost, int nDigit)
+   {
+      (void) pHost;
+      (void) nDigit;
+   }
+#endif
+
    void Instance_Set (INSTANCE* pInstance)
    {
       g_pInstance = pInstance;
@@ -295,6 +303,19 @@ namespace SNEEZE
             if (pHost != nullptr)
                Instance_Get ()->Timer (pHost, twTimerIx, qwParam);
          }
+#ifdef TEMPORARY_DIGIT_KEYS
+         else if (wType == kSNEEZE_ABI_TYPE_VIEWPORT  &&  wMethod == kSNEEZE_ABI_METHOD_VIEWPORT_KEY  &&  nSize >= 8 + 32)
+         {
+            const uint8_t* aPayload   = aByte + 8;
+            uint64_t       twFabricIx = Read_Le64 (aPayload +  0);
+            uint64_t       nDigit     = Read_Le64 (aPayload +  8);
+
+            HOST* pHost = Host_Find (twFabricIx);
+
+            if (pHost != nullptr)
+               Instance_Get ()->Key (pHost, (int) nDigit);
+         }
+#endif
          else if (wType == kSNEEZE_ABI_TYPE_NETWORK  &&  wMethod == kSNEEZE_ABI_METHOD_NETWORK_REQUEST_COMPLETED  &&  nSize >= 8 + 32)
          {
             const uint8_t* aPayload    = aByte + 8;

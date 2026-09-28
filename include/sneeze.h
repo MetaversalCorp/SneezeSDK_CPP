@@ -151,6 +151,11 @@ namespace SNEEZE
       virtual void Io_Failed   (HOST* pHost, IO pIo);
       virtual void Io_Closed   (HOST* pHost, IO pIo, int32_t wCode, bool bClean);
       virtual void Io_Acked    (HOST* pHost, IO pIo, uint64_t qwParam, int64_t nSize);
+
+#ifdef TEMPORARY_DIGIT_KEYS
+      // TEMPORARY: digit key 0..9 pressed in the host viewport. Default: ignore.
+      virtual void Key (HOST* pHost, int nDigit);
+#endif
    };
 
    // ---------------------------------------------------------------------------
