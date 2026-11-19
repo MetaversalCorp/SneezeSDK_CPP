@@ -226,6 +226,18 @@ namespace SNEEZE
       void Resource   (const char* sUrl) const;
       void Panel      (const char* sRml) const;
 
+      // Reads of the stored values. Numeric reads return false when the node
+      // is gone. Scale () is d3Scale[0], the factor Scale (dScale) writes on
+      // every axis. String reads are empty when unset or the node is gone.
+      bool        Position   (double* pX, double* pY, double* pZ) const;
+      bool        Rotation   (double* pX, double* pY, double* pZ, double* pW) const;
+      bool        Scale      (double* pScale) const;
+      bool        Scale_Axes (double* pX, double* pY, double* pZ) const;
+      bool        Bound      (double* pX, double* pY, double* pZ) const;
+      std::string Name       () const;
+      std::string Resource   () const;
+      std::string Panel      () const;
+
    private:
       friend class FABRIC;
 

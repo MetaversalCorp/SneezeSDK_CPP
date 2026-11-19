@@ -538,6 +538,158 @@ namespace SNEEZE
       Packet.Send ();
    }
 
+   static bool Node_Doubles (uint64_t qwComposed, uint16_t wMethod, double* pValue, int32_t nCount)
+   {
+      bool bResult = false;
+
+      if (pValue  &&  nCount > 0)
+      {
+         PACKET Packet (kSNEEZE_ABI_TYPE_NODE, wMethod);
+
+         Packet.Write_Qword (qwComposed);
+         Packet.Write_Bytes (pValue, nCount * (int32_t) sizeof (double));
+
+         bResult = Packet.Send () == (int64_t) nCount * (int64_t) sizeof (double);
+      }
+
+      return bResult;
+   }
+
+   static std::string Node_Text (uint64_t qwComposed, uint16_t wMethod)
+   {
+      std::string          sResult;
+      std::vector<uint8_t> aByte (256);
+      PACKET               Packet (kSNEEZE_ABI_TYPE_NODE, wMethod);
+
+      Packet.Write_Qword (qwComposed);
+      Packet.Write_Bytes (aByte.data (), (int32_t) aByte.size ());
+
+      int64_t nProbe = Packet.Send ();
+
+      if (nProbe > 0)
+      {
+         size_t nSizeNeeded = (size_t) nProbe;
+         bool   bValid      = true;
+
+         if (nSizeNeeded > aByte.size ())
+         {
+            aByte.assign (nSizeNeeded, 0);
+
+            PACKET PacketAgain (kSNEEZE_ABI_TYPE_NODE, wMethod);
+
+            PacketAgain.Write_Qword (qwComposed);
+            PacketAgain.Write_Bytes (aByte.data (), (int32_t) aByte.size ());
+
+            int64_t nAgain = PacketAgain.Send ();
+
+            if (nAgain > 0)
+            {
+               nSizeNeeded = (size_t) nAgain;
+            }
+            else
+            {
+               bValid = false;
+            }
+         }
+
+         if (bValid)
+         {
+            size_t nCount = (nSizeNeeded < aByte.size ()) ? nSizeNeeded : aByte.size ();
+
+            sResult.assign (reinterpret_cast<const char*> (aByte.data ()), nCount);
+         }
+      }
+
+      return sResult;
+   }
+
+   bool NODE::Position (double* pX, double* pY, double* pZ) const
+   {
+      double aValue[3] = { 0.0, 0.0, 0.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_POSITION_GET, aValue, 3);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+      }
+
+      return bResult;
+   }
+
+   bool NODE::Rotation (double* pX, double* pY, double* pZ, double* pW) const
+   {
+      double aValue[4] = { 0.0, 0.0, 0.0, 1.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_ROTATION_GET, aValue, 4);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+         if (pW) *pW = aValue[3];
+      }
+
+      return bResult;
+   }
+
+   bool NODE::Scale (double* pScale) const
+   {
+      double dScale  = 0.0;
+      bool   bResult = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_SCALE_GET, &dScale, 1);
+
+      if (bResult  &&  pScale)
+         *pScale = dScale;
+
+      return bResult;
+   }
+
+   bool NODE::Scale_Axes (double* pX, double* pY, double* pZ) const
+   {
+      double aValue[3] = { 0.0, 0.0, 0.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_SCALE_AXES_GET, aValue, 3);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+      }
+
+      return bResult;
+   }
+
+   bool NODE::Bound (double* pX, double* pY, double* pZ) const
+   {
+      double aValue[3] = { 0.0, 0.0, 0.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_BOUND_GET, aValue, 3);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+      }
+
+      return bResult;
+   }
+
+   std::string NODE::Name () const
+   {
+      return Node_Text (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_NAME_GET);
+   }
+
+   std::string NODE::Resource () const
+   {
+      return Node_Text (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_RESOURCE_GET);
+   }
+
+   std::string NODE::Panel () const
+   {
+      return Node_Text (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_PANEL_GET);
+   }
+
    // ---------------------------------------------------------------------------
    // CHRONO - the wall clock. Bare scalars (Time/Date) skip the struct; Now fills
    // a fresh MOMENT. The civil breakdown / formatting / parsing of a MOMENT lives
