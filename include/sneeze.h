@@ -217,26 +217,46 @@ namespace SNEEZE
       uint64_t ObjectIx () const;
       bool     IsValid  () const;
 
+      void Position_Set   (double dX, double dY, double dZ) const;
+      void Rotation_Set   (double dX, double dY, double dZ, double dW) const;
+      void Scale_Set      (double dScale) const;
+      void Scale_Axes_Set (double dX, double dY, double dZ) const;
+      void Bound_Set      (double dX, double dY, double dZ) const;
+      void Name_Set       (const char* sName) const;
+      void Resource_Set   (const char* sUrl) const;
+      void Panel_Set      (const char* sRml) const;
+
+      // Original setter names. Same ABI method numbers as the _Set forms, so a
+      // module already built against them keeps working. Scheduled for removal.
+      [[deprecated ("scheduled for removal; use Position_Set")]]
       void Position   (double dX, double dY, double dZ) const;
+      [[deprecated ("scheduled for removal; use Rotation_Set")]]
       void Rotation   (double dX, double dY, double dZ, double dW) const;
+      [[deprecated ("scheduled for removal; use Scale_Set")]]
       void Scale      (double dScale) const;
+      [[deprecated ("scheduled for removal; use Scale_Axes_Set")]]
       void Scale_Axes (double dX, double dY, double dZ) const;
+      [[deprecated ("scheduled for removal; use Bound_Set")]]
       void Bound      (double dX, double dY, double dZ) const;
+      [[deprecated ("scheduled for removal; use Name_Set")]]
       void Name       (const char* sName) const;
+      [[deprecated ("scheduled for removal; use Resource_Set")]]
       void Resource   (const char* sUrl) const;
+      [[deprecated ("scheduled for removal; use Panel_Set")]]
       void Panel      (const char* sRml) const;
 
-      // Reads of the stored values. Numeric reads return false when the node
-      // is gone. Scale () is d3Scale[0], the factor Scale (dScale) writes on
-      // every axis. String reads are empty when unset or the node is gone.
-      bool        Position   (double* pX, double* pY, double* pZ) const;
-      bool        Rotation   (double* pX, double* pY, double* pZ, double* pW) const;
-      bool        Scale      (double* pScale) const;
-      bool        Scale_Axes (double* pX, double* pY, double* pZ) const;
-      bool        Bound      (double* pX, double* pY, double* pZ) const;
-      std::string Name       () const;
-      std::string Resource   () const;
-      std::string Panel      () const;
+      // Reads of the stored values. The bare names are setters only.
+      // Numeric reads return false when the node is gone. Scale_Get is
+      // d3Scale[0], the factor Scale_Set (dScale) writes on every axis.
+      // String reads are empty when unset or the node is gone.
+      bool        Position_Get   (double* pX, double* pY, double* pZ) const;
+      bool        Rotation_Get   (double* pX, double* pY, double* pZ, double* pW) const;
+      bool        Scale_Get      (double* pScale) const;
+      bool        Scale_Axes_Get (double* pX, double* pY, double* pZ) const;
+      bool        Bound_Get      (double* pX, double* pY, double* pZ) const;
+      std::string Name_Get       () const;
+      std::string Resource_Get   () const;
+      std::string Panel_Get      () const;
 
    private:
       friend class FABRIC;

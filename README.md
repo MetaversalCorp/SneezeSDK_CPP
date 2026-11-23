@@ -331,7 +331,7 @@ public:
 
       if (pNode.IsValid ())
       {
-         pNode.Scale (2.0);
+         pNode.Scale_Set (2.0);
       }
    }
 };
@@ -623,15 +623,17 @@ uint16_t Class    () const;
 uint64_t ObjectIx () const;
 bool     IsValid  () const;
 
-void Position   (double dX, double dY, double dZ) const;
-void Rotation   (double dX, double dY, double dZ, double dW) const;
-void Scale      (double dScale) const;
-void Scale_Axes (double dX, double dY, double dZ) const;
-void Bound      (double dX, double dY, double dZ) const;
-void Name       (const char* sName) const;
-void Resource   (const char* sUrl) const;
-void Panel      (const char* sRml) const;
+void Position_Set   (double dX, double dY, double dZ) const;
+void Rotation_Set   (double dX, double dY, double dZ, double dW) const;
+void Scale_Set      (double dScale) const;
+void Scale_Axes_Set (double dX, double dY, double dZ) const;
+void Bound_Set      (double dX, double dY, double dZ) const;
+void Name_Set       (const char* sName) const;
+void Resource_Set   (const char* sUrl) const;
+void Panel_Set      (const char* sRml) const;
 ```
+
+`Position`, `Rotation`, `Scale`, `Scale_Axes`, `Bound`, `Name`, `Resource`, and `Panel` are setters only. They remain so a module written against those names still builds, and each is scheduled for removal. Both names send the original ABI method number. Reads are `Position_Get`, `Rotation_Get`, `Scale_Get`, `Scale_Axes_Get`, `Bound_Get`, `Name_Get`, `Resource_Get`, and `Panel_Get`.
 
 ### MOMENT
 

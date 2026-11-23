@@ -34,7 +34,7 @@ public:
 
       if (pNode.IsValid ())
       {
-         pNode.Scale (2.0);
+         pNode.Scale_Set (2.0);
       }
    }
 };
