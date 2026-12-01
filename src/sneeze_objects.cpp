@@ -449,7 +449,7 @@ namespace SNEEZE
       return (m_qwComposed != SNEEZE_OBJECTIX_ERROR)  &&  (m_qwComposed != 0);
    }
 
-   void NODE::Position (double dX, double dY, double dZ) const
+   void NODE::Position_Set (double dX, double dY, double dZ) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_POSITION);
 
@@ -461,7 +461,7 @@ namespace SNEEZE
       Packet.Send ();
    }
 
-   void NODE::Rotation (double dX, double dY, double dZ, double dW) const
+   void NODE::Rotation_Set (double dX, double dY, double dZ, double dW) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_ROTATION);
 
@@ -474,7 +474,7 @@ namespace SNEEZE
       Packet.Send ();
    }
 
-   void NODE::Scale (double dScale) const
+   void NODE::Scale_Set (double dScale) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_SCALE);
 
@@ -484,7 +484,7 @@ namespace SNEEZE
       Packet.Send ();
    }
 
-   void NODE::Scale_Axes (double dX, double dY, double dZ) const
+   void NODE::Scale_Axes_Set (double dX, double dY, double dZ) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_SCALE_AXES);
 
@@ -496,7 +496,7 @@ namespace SNEEZE
       Packet.Send ();
    }
 
-   void NODE::Bound (double dX, double dY, double dZ) const
+   void NODE::Bound_Set (double dX, double dY, double dZ) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_BOUND);
 
@@ -508,7 +508,7 @@ namespace SNEEZE
       Packet.Send ();
    }
 
-   void NODE::Name (const char* sName) const
+   void NODE::Name_Set (const char* sName) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_NAME);
 
@@ -518,7 +518,7 @@ namespace SNEEZE
       Packet.Send ();
    }
 
-   void NODE::Resource (const char* sUrl) const
+   void NODE::Resource_Set (const char* sUrl) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_RESOURCE);
 
@@ -528,7 +528,7 @@ namespace SNEEZE
       Packet.Send ();
    }
 
-   void NODE::Panel (const char* sRml) const
+   void NODE::Panel_Set (const char* sRml) const
    {
       PACKET Packet (kSNEEZE_ABI_TYPE_NODE, kSNEEZE_ABI_METHOD_NODE_PANEL);
 
@@ -536,6 +536,212 @@ namespace SNEEZE
       Packet.Write_Text  (sRml);
 
       Packet.Send ();
+   }
+
+#if defined (_MSC_VER) && !defined (__clang__)
+#pragma warning (push)
+#pragma warning (disable: 4996)
+#elif defined (__GNUC__) || defined (__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+
+   void NODE::Position (double dX, double dY, double dZ) const
+   {
+      Position_Set (dX, dY, dZ);
+   }
+
+   void NODE::Rotation (double dX, double dY, double dZ, double dW) const
+   {
+      Rotation_Set (dX, dY, dZ, dW);
+   }
+
+   void NODE::Scale (double dScale) const
+   {
+      Scale_Set (dScale);
+   }
+
+   void NODE::Scale_Axes (double dX, double dY, double dZ) const
+   {
+      Scale_Axes_Set (dX, dY, dZ);
+   }
+
+   void NODE::Bound (double dX, double dY, double dZ) const
+   {
+      Bound_Set (dX, dY, dZ);
+   }
+
+   void NODE::Name (const char* sName) const
+   {
+      Name_Set (sName);
+   }
+
+   void NODE::Resource (const char* sUrl) const
+   {
+      Resource_Set (sUrl);
+   }
+
+   void NODE::Panel (const char* sRml) const
+   {
+      Panel_Set (sRml);
+   }
+
+#if defined (_MSC_VER) && !defined (__clang__)
+#pragma warning (pop)
+#elif defined (__GNUC__) || defined (__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+   static bool Node_Doubles (uint64_t qwComposed, uint16_t wMethod, double* pValue, int32_t nCount)
+   {
+      bool bResult = false;
+
+      if (pValue  &&  nCount > 0)
+      {
+         PACKET Packet (kSNEEZE_ABI_TYPE_NODE, wMethod);
+
+         Packet.Write_Qword (qwComposed);
+         Packet.Write_Bytes (pValue, nCount * (int32_t) sizeof (double));
+
+         bResult = Packet.Send () == (int64_t) nCount * (int64_t) sizeof (double);
+      }
+
+      return bResult;
+   }
+
+   static std::string Node_Text (uint64_t qwComposed, uint16_t wMethod)
+   {
+      std::string          sResult;
+      std::vector<uint8_t> aByte (256);
+      PACKET               Packet (kSNEEZE_ABI_TYPE_NODE, wMethod);
+
+      Packet.Write_Qword (qwComposed);
+      Packet.Write_Bytes (aByte.data (), (int32_t) aByte.size ());
+
+      int64_t nProbe = Packet.Send ();
+
+      if (nProbe > 0)
+      {
+         size_t nSizeNeeded = (size_t) nProbe;
+         bool   bValid      = true;
+
+         if (nSizeNeeded > aByte.size ())
+         {
+            aByte.assign (nSizeNeeded, 0);
+
+            PACKET PacketAgain (kSNEEZE_ABI_TYPE_NODE, wMethod);
+
+            PacketAgain.Write_Qword (qwComposed);
+            PacketAgain.Write_Bytes (aByte.data (), (int32_t) aByte.size ());
+
+            int64_t nAgain = PacketAgain.Send ();
+
+            if (nAgain > 0)
+            {
+               nSizeNeeded = (size_t) nAgain;
+            }
+            else
+            {
+               bValid = false;
+            }
+         }
+
+         if (bValid)
+         {
+            size_t nCount = (nSizeNeeded < aByte.size ()) ? nSizeNeeded : aByte.size ();
+
+            sResult.assign (reinterpret_cast<const char*> (aByte.data ()), nCount);
+         }
+      }
+
+      return sResult;
+   }
+
+   bool NODE::Position_Get (double* pX, double* pY, double* pZ) const
+   {
+      double aValue[3] = { 0.0, 0.0, 0.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_POSITION_GET, aValue, 3);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+      }
+
+      return bResult;
+   }
+
+   bool NODE::Rotation_Get (double* pX, double* pY, double* pZ, double* pW) const
+   {
+      double aValue[4] = { 0.0, 0.0, 0.0, 1.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_ROTATION_GET, aValue, 4);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+         if (pW) *pW = aValue[3];
+      }
+
+      return bResult;
+   }
+
+   bool NODE::Scale_Get (double* pScale) const
+   {
+      double dScale  = 0.0;
+      bool   bResult = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_SCALE_GET, &dScale, 1);
+
+      if (bResult  &&  pScale)
+         *pScale = dScale;
+
+      return bResult;
+   }
+
+   bool NODE::Scale_Axes_Get (double* pX, double* pY, double* pZ) const
+   {
+      double aValue[3] = { 0.0, 0.0, 0.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_SCALE_AXES_GET, aValue, 3);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+      }
+
+      return bResult;
+   }
+
+   bool NODE::Bound_Get (double* pX, double* pY, double* pZ) const
+   {
+      double aValue[3] = { 0.0, 0.0, 0.0 };
+      bool   bResult   = Node_Doubles (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_BOUND_GET, aValue, 3);
+
+      if (bResult)
+      {
+         if (pX) *pX = aValue[0];
+         if (pY) *pY = aValue[1];
+         if (pZ) *pZ = aValue[2];
+      }
+
+      return bResult;
+   }
+
+   std::string NODE::Name_Get () const
+   {
+      return Node_Text (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_NAME_GET);
+   }
+
+   std::string NODE::Resource_Get () const
+   {
+      return Node_Text (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_RESOURCE_GET);
+   }
+
+   std::string NODE::Panel_Get () const
+   {
+      return Node_Text (m_qwComposed, kSNEEZE_ABI_METHOD_NODE_PANEL_GET);
    }
 
    // ---------------------------------------------------------------------------
